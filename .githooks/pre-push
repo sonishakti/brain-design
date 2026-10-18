@@ -1,0 +1,15 @@
+#!/bin/sh
+# Runs the privacy check on everything about to be pushed: each commit's files and messages.
+ROOT="$(git rev-parse --show-toplevel)"
+WORDS="$ROOT/.private-words"
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$local_sha" = "0000000000000000000000000000000000000000" ] && continue
+  "$ROOT/scripts/check-private.sh" "$local_sha" || exit 1
+  if [ "$remote_sha" = "0000000000000000000000000000000000000000" ]; then range="$local_sha"; else range="$remote_sha..$local_sha"; fi
+  if [ -f "$WORDS" ]; then
+    msgs="$(git log --format=%B "$range")"
+    grep -v -E '^(#|$)' "$WORDS" | while IFS= read -r word; do
+      if printf '%s' "$msgs" | grep -q -i -w -- "$word"; then echo "A commit message names \"$word\". Reword it before pushing."; exit 1; fi
+    done || exit 1
+  fi
+done

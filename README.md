@@ -20,15 +20,23 @@ git clone https://github.com/<owner>/design-brain.git ~/design-brain
 ~/design-brain/install.sh
 ```
 
-The script loads the design desk mod from the clone, links the skills into `~/.claude/skills`, and backs up `~/.claude/settings.json` first. Then, in each project, add one line to its `CLAUDE.md`:
+The script loads the design desk mod from the clone, links the skills into `~/.claude/skills`, turns on the privacy guard, and adds one line to `~/.claude/CLAUDE.md` so every project reads the brain's rules. It backs up both settings files first and is safe to run twice.
 
-```
-Read ~/design-brain/AGENTS.md before any design or UI work.
-```
-
-Open Claude Code in the project and type `/desk`. Check it works: the pane opens with two placeholder north stars, and Build lists six steps. To give it your own goals and launch, add `work/northstars.md` and the `work/` files described in `plugins/design-desk/README.md`.
+Open Claude Code in any project and type `/desk`. Check it works: the pane opens with two placeholder north stars, and Build lists six steps. To give it your own goals and launch, add `work/northstars.md` and the `work/` files described in `plugins/design-desk/README.md`.
 
 To update later: `git -C ~/design-brain pull`, then restart Claude Code.
+
+## Save and push your changes
+
+One command checks, saves and pushes:
+
+```sh
+~/design-brain/scripts/save.sh "what changed"
+```
+
+Or tell Claude: "save the brain". It runs the same script. The script checks privacy, validates and tests the desk, commits, takes in changes from your other machines, then pushes, and it stops at the first problem.
+
+**Privacy guard.** Before every push, `scripts/check-private.sh` looks for home-folder paths, real email addresses, token shapes, and every word in `.private-words`. That file holds your company, product and people names, one per line, and git never commits it. Project facts belong in `projects/`, which git ignores too.
 
 ## Plug it into a project
 

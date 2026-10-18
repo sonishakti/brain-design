@@ -2,7 +2,9 @@
 # Plugs the design brain into Claude Code on this machine. Safe to run twice.
 #   1. Loads the design desk mod from this folder (CLAUDE_CODE_PLUGIN_DIRS in ~/.claude/settings.json).
 #   2. Links the brain's skills into ~/.claude/skills.
-# It backs up settings.json first, and changes nothing else.
+#   3. Turns on the privacy guard that checks every push.
+#   4. Adds one line to ~/.claude/CLAUDE.md so every project reads the brain's rules.
+# It backs up settings.json and CLAUDE.md first, and changes nothing else.
 set -e
 BRAIN="$(cd "$(dirname "$0")" && pwd)"
 DESK="$BRAIN/plugins/design-desk"
@@ -32,7 +34,23 @@ for skill in "$BRAIN"/skills/*/; do
   fi
 done
 echo "Skills linked into $HOME/.claude/skills"
+
+# The privacy guard: a check before every push, and a private word list that never leaves this machine.
+git -C "$BRAIN" config core.hooksPath .githooks
+if [ ! -f "$BRAIN/.private-words" ]; then
+  printf '# Words that must never reach GitHub: company, product and people names. One per line.\n' > "$BRAIN/.private-words"
+  echo "Created $BRAIN/.private-words: add your private names to it"
+fi
+echo "Privacy guard on: every push is checked first"
+# The brain's rules, for every project: one line in the user's own instructions, added once.
+GLOBAL="$HOME/.claude/CLAUDE.md"
+LINE="Design rules: read $BRAIN/AGENTS.md before any design or UI work, and use the skills in $BRAIN/skills/ when one matches the task."
+if [ -f "$GLOBAL" ] && grep -q "$BRAIN/AGENTS.md" "$GLOBAL"; then
+  echo "Brain rules already in $GLOBAL"
+else
+  [ -f "$GLOBAL" ] && cp "$GLOBAL" "$GLOBAL.bak-design-brain"
+  printf '\n## Design brain\n\n%s\n' "$LINE" >> "$GLOBAL"
+  echo "Brain rules added to $GLOBAL"
+fi
 echo
-echo "Last step, in each project: add this line to its CLAUDE.md"
-echo "  Read $BRAIN/AGENTS.md before any design or UI work."
-echo "Then start Claude Code in the project and type /desk."
+echo "Done. Start Claude Code in any project and type /desk."

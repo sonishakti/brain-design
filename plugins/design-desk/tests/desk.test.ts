@@ -516,6 +516,11 @@ test('words: "hand-off" turns hand-off on with the desk closed; an unclear push 
   expect(contextOf(sent, 1)).toContain('Before you push, ask me one question and wait: "Design push or hand-off?"')
   await send($, 'Do a design push to the review link')
   expect(contextOf(sent, 2)).toBe('')
+  // Pushing a repo, the brain or a mod is not a design round: no question.
+  await send($, 'Create the repo as private and push the scrubbed copy')
+  expect(contextOf(sent, 3)).toBe('')
+  await send($, 'Save the brain and push it to GitHub')
+  expect(contextOf(sent, 4)).toBe('')
 })
 
 test('tracking: each round shows its tokens and time; the idea adds up to its cost to approval; a skipped check says what it saved', async ($, on) => {

@@ -4,3 +4,6 @@ plugins/design-desk/.claude-plugin/types/
 projects/*.md
 !projects/README.md
 !projects/example.md
+
+# Local only: private words and the hooks setup
+.private-words

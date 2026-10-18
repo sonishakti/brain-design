@@ -420,8 +420,12 @@ export const ASK_PHASE = 'Before you push, ask me one question and wait: "Design
 /** Words that turn hand-off on, desk open or closed. */
 export const isHandoffAsk = (text: string) => /\bhand-?\s?off\b/i.test(text)
 
-/** A push that names neither phase: it gets the one question. */
-export const isUnclearPush = (text: string) => /\b(push|deploy|ship)\b/i.test(text) && !isHandoffAsk(text) && !/\bdesign push\b|\breview link\b|\bfinal designs?\b/i.test(text)
+/** A design push that names neither phase: it gets the one question. */
+/** Pushes that are not design rounds: a repo, the brain, a mod or a package. They never get the phase question. */
+const NOT_DESIGN = /\b(repo|repository|brain|mod|plugin|package|library|npm|github|gist)\b/i
+
+export const isUnclearPush = (text: string) =>
+  /\b(push|deploy|ship)\b/i.test(text) && !isHandoffAsk(text) && !NOT_DESIGN.test(text) && !/\bdesign push\b|\breview link\b|\bfinal designs?\b/i.test(text)
 
 // ------------------------------------------------------------------ a new version
 
