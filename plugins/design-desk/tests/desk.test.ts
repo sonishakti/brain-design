@@ -1,0 +1,585 @@
+import { expect, mock, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
+import type { On, PromptSubmitInput } from 'claude-code'
+import { dump } from './dump'
+import { ROLES, crossCheck, launchOf, nextRelease, parseNorthStars, shareOf, stagesOf } from '../hooks/desk'
+import { crabSvg } from '../hooks/crabs'
+
+const BAND = {
+  plugin: 'design-desk',
+  component: 'AbovePrompt',
+  props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 9, contentRows: 0 }, view: {} },
+} as const
+
+const PANE = {
+  plugin: 'design-desk',
+  component: 'Pane',
+  requestId: 'design-desk',
+  props: { title: 'Design desk', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 60, contentRows: 0 }, view: {} },
+} as const
+
+const ROOT = '/work/app'
+
+const STARS_MD = ['# North stars', '- < 2 min · Time to first value · p80 of new users', '- 90% · Task success rate · all active users'].join('\n')
+const REGISTRY = ['projects:', '  - code: AAA', 'releases:', '  - name: Release One', '    date: 2026-10-01', '  - name: Release Two', '    date: 2026-10-22', ''].join('\n')
+const featureFile = (name: string, stages: string[]) =>
+  ['---', `name: ${name}`, 'stage: UX', 'tasks:', ...stages.flatMap((stage, i) => [`  - id: AAA-${i + 1}`, `    stage: ${stage}`]), '---', '', 'What the user can do.'].join('\n')
+
+/** A project with two features: 1 Done, 2 WIP (UX, Build), 1 Review, 1 Blocked, 1 Open, 1 Descoped. */
+const PROJECT: Record<string, string> = {
+  'work/northstars.md': STARS_MD,
+  'work/registry.yaml': REGISTRY,
+  'work/AAA/E1/F1-feature-a.md': featureFile('Feature A', ['Done', 'UX', 'Review']),
+  'work/AAA/E1/F2-feature-b.md': featureFile('Feature B', ['Build', 'Blocked', 'Open', 'Descoped']),
+}
+
+/** The world beneath the desk: a store, the project's files under ROOT, and a prompt sink. */
+type Extra = { stats?: Record<string, { size?: number; mtimeMs?: number }>; worktrees?: string }
+
+const world = (on: On, files: Record<string, string> = {}, store: Record<string, unknown> = {}, extra: Extra = {}) => {
+  const clock = mock.clock(on, { now: Date.UTC(2026, 9, 16) })
+  const runs: unknown[] = []
+  on('turn.complete', (_$, e) => ({ text: e.answer }) as never)
+  on('store.get', (_$, e) => ({ value: store[e.key] }) as never)
+  on('store.set', (_$, e) => {
+    store[e.key] = e.value
+    return { value: undefined } as never
+  })
+  on('command.register', () => ({ value: undefined }) as never)
+  on('env.get', () => ({ value: '/home/me' }) as never)
+  on('fs.stat', (_$, e) => {
+    const hit = Object.keys(extra.stats ?? {}).find(end => e.path.endsWith(end))
+    const stat = hit === undefined ? {} : (extra.stats ?? {})[hit]
+    return { value: { kind: 'dir', size: stat?.size ?? 0, mtimeMs: stat?.mtimeMs ?? Date.UTC(2026, 9, 16), isLink: false, realPath: e.path } } as never
+  })
+  on('fs.read', (_$, e) => {
+    const rel = e.path.startsWith(`${ROOT}/`) ? e.path.slice(ROOT.length + 1) : e.path
+    if (files[rel] === undefined) throw new Error('missing')
+    return { value: files[rel] } as never
+  })
+  on('fs.list', (_$, e) => {
+    const rel = e.path.startsWith(`${ROOT}/`) ? e.path.slice(ROOT.length + 1) : e.path === ROOT ? '' : e.path
+    const prefix = rel === '' ? '' : `${rel}/`
+    const names = new Map<string, 'file' | 'dir'>()
+    for (const path of Object.keys(files)) {
+      if (!path.startsWith(prefix)) continue
+      const rest = path.slice(prefix.length).split('/')
+      names.set(rest[0] ?? '', rest.length > 1 ? 'dir' : 'file')
+    }
+    if (names.size === 0) throw new Error('missing')
+    return { value: [...names].map(([name, kind]) => ({ name, kind, size: 1, mtimeMs: 0, isLink: false })) } as never
+  })
+  on('process.run', (_$, e) => {
+    runs.push(e)
+    return { value: { exitCode: 0, stdout: extra.worktrees ?? '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+  })
+  on('ui.open', () => ({ value: { isPlaced: true } }) as never)
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+    return h(Box, null) as never
+  })
+  const sent: PromptSubmitInput[] = []
+  const deskSent: string[] = []
+  on('prompt.submit', (_$, e) => {
+    if (e.origin.kind === 'plugin') deskSent.push(e.text)
+    else sent.push(e)
+    return { text: e.text, context: e.context }
+  })
+  on('session.start', (_$, e) => ({ cwd: e.cwd }))
+  return { sent, deskSent, store, runs, clock }
+}
+
+const start = ($: Engine) => $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
+const send = ($: Engine, text: string) => $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
+const finish = ($: Engine, answer: string, turnId = 't1', tokens = 0, durationMs = 1000) =>
+  $.turn.complete({
+    answer,
+    durationMs,
+    isAborted: false,
+    turnId,
+    reason: 'answer',
+    ...(tokens === 0 ? {} : { usage: { input_tokens: tokens / 2, output_tokens: tokens / 10, cache_read_input_tokens: (tokens * 4) / 10, cache_creation_input_tokens: 0, model: 'test' } }),
+  } as never)
+
+const propsOf = (element: unknown) => (element as { props?: Record<string, unknown> } | undefined)?.props ?? {}
+const textIn = (node: unknown): string => {
+  if (typeof node === 'string') return node
+  if (node === null || typeof node !== 'object') return ''
+  const one = node as { props?: Record<string, unknown>; children?: unknown[] }
+  const label = typeof one.props?.label === 'string' ? one.props.label : ''
+  return `${label}${(one.children ?? []).map(textIn).join('')}`
+}
+const shownIn = async (view: { drawn: () => Promise<unknown> }) => textIn(await view.drawn())
+const shownAt = async (view: { find: (q: { key: string }) => Promise<unknown> }, key: string) => textIn(await view.find({ key }))
+const contextOf = (sent: PromptSubmitInput[], i: number) => (sent[i]?.context ?? []).join('\n')
+
+// ---------------------------------------------------------------- the files
+
+test('parsers: north stars, task stages, the next release and the launch shares', () => {
+  expect(parseNorthStars(STARS_MD)).toEqual([
+    { big: '< 2 min', goal: 'Time to first value', scope: 'p80 of new users' },
+    { big: '90%', goal: 'Task success rate', scope: 'all active users' },
+  ])
+  expect(parseNorthStars('- a · b\n- c · d\n- e · f').length).toBe(2)
+  // Task stages win over the feature's own stage.
+  expect(stagesOf(featureFile('X', ['Done', 'QA']))).toEqual(['Done', 'QA'])
+  expect(stagesOf('---\nname: Y\nstage: Research\n---\n')).toEqual(['Research'])
+  // The first release on or after today; past ones are skipped.
+  expect(nextRelease(REGISTRY, '2026-10-16')).toEqual({ name: 'Release Two', date: '2026-10-22' })
+  expect(nextRelease(REGISTRY, '2026-12-01')).toEqual({ name: 'Release Two', date: '2026-10-22' })
+  expect(nextRelease('projects: []', '2026-10-16')).toBeNull()
+  // Descoped is left out of the count.
+  const launch = launchOf(['Done', 'UX', 'Review', 'Build', 'Blocked', 'Open', 'Descoped'], { name: 'R', date: '2026-10-22' })
+  expect(launch?.total).toBe(6)
+  expect(launch?.date).toBe('22 Oct')
+  expect(launch === null ? [] : [shareOf(launch, 'done'), shareOf(launch, 'wip'), shareOf(launch, 'review'), shareOf(launch, 'blocked')]).toEqual([17, 33, 17, 17])
+})
+
+test('cross-check: a tag reported done passes, a skipped one keeps its reason, a missing one says not reported', () => {
+  const expected = [
+    { tag: 'B2.1', text: 'Read the task list' },
+    { tag: 'B2.4', text: 'Cite the source' },
+    { tag: 'B2.5', text: 'Change no task until I confirm' },
+  ]
+  const answer = ['Done the scope.', '', 'B2.1 · done', '`B2.4 · skipped · the call notes were not found`'].join('\n')
+  expect(crossCheck(expected, answer)).toEqual([
+    { tag: 'B2.4', text: 'Cite the source', reason: 'the call notes were not found' },
+    { tag: 'B2.5', text: 'Change no task until I confirm', reason: 'not reported' },
+  ])
+  // F1 must not be matched by F10 or F11, nor B2.1 by B2.10.
+  expect(crossCheck([{ tag: 'F1', text: 'x' }], 'F10 · done\nF11 · done')).toEqual([{ tag: 'F1', text: 'x', reason: 'not reported' }])
+  expect(crossCheck([{ tag: 'B2.1', text: 'x' }], 'B2.10 · done')).toEqual([{ tag: 'B2.1', text: 'x', reason: 'not reported' }])
+})
+
+// ---------------------------------------------------------------- quiet
+
+test('terminal: the goal number falls back to bold text', async ($, on) => {
+  world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await shownAt(pane, 'star-0')).toBe('< 2 minTime to first valuep80 of new users')
+})
+
+test('quiet: with nothing tapped there is no band, nothing rides, and nothing ever runs by itself', async ($, on) => {
+  const { sent, runs } = world(on, PROJECT)
+  await start($)
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await shownIn(band)).toBe('')
+  // A correction gets no card and no block: there is no auto-detection.
+  await send($, 'Fix the header spacing, it is still wrong')
+  await finish($, 'Done.')
+  await send($, 'The header spacing is wrong again')
+  await finish($, 'Done.', 't2')
+  expect(sent.map(one => one.context ?? [])).toEqual([[], []])
+  expect(await shownIn(band)).toBe('')
+  // The one command the desk runs is read-only: git listing its worktrees for the housekeeping flags.
+  expect(runs.map(one => (one as { argv: string[] }).argv.join(' ')).every(cmd => cmd === 'git worktree list --porcelain')).toBe(true)
+})
+
+test('off: one switch for the whole desk; nothing rides', async ($, on) => {
+  const { sent, store } = world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'numbers' })
+  await pane.press({ key: 'desk-switch' })
+  expect(store['v4.isOn']).toBe(false)
+  expect(await shownIn(pane)).toContain('Off: adds nothing to any prompt')
+  expect(await shownIn(pane)).not.toContain('NORTH STARS')
+  await send($, 'Hello')
+  expect(contextOf(sent, 0)).toBe('')
+})
+
+// ---------------------------------------------------------------- L1 and L2
+
+test('L1: two north star goals side by side, number big; placeholders when the file is missing; no readings', async ($, on) => {
+  world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(propsOf(await pane.find({ key: 'stars-row' })).flexDirection).toBe('row')
+  expect(await shownAt(pane, 'star-0')).toBe('Time to first valuep80 of new users')
+  expect(await shownAt(pane, 'star-1')).toBe('Task success rateall active users')
+  // On a desktop the goal number is drawn large, as an SVG that names it.
+  const big = (await pane.findAll({ type: 'Svg' })).map(propsOf).filter(one => one.alt === '< 2 min' || one.alt === '90%')
+  expect(big.map(one => one.alt)).toEqual(['< 2 min', '90%'])
+  expect(String(big[0]?.source)).toContain('font-size:28px')
+  const stars = await shownAt(pane, 'stars')
+  for (const reading of [' now', 'Behind', 'On track', 'this week']) expect(stars).not.toContain(reading)
+  await dump('desk-build', pane)
+})
+
+test('L1: a fresh project shows template placeholders and opens Build on the north stars step', async ($, on) => {
+  world(on)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await shownAt(pane, 'star-0')).toBe('North star 1Set it in Build')
+  expect(await shownIn(pane)).toContain('Launch: --')
+  expect(await pane.find({ key: 'check-B1.1' })).toBeDefined()
+  await dump('desk-fresh', pane)
+})
+
+test('L1: Check current numbers asks for both north stars from PostHog, in chat, with no tags', async ($, on) => {
+  const { sent } = world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'numbers' })
+  await send($, 'Go')
+  const block = contextOf(sent, 0)
+  expect(block).toContain('Run PostHog and report the current numbers for Time to first value (p80 of new users, goal < 2 min) and Task success rate (all active users, goal 90%)')
+  expect(block).toContain('If PostHog is not connected, say so and change nothing.')
+  expect(block).not.toContain('one line per tag')
+})
+
+test('L2: the launch date and the four shares come from the work/ task stages', async ($, on) => {
+  world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const launch = await shownAt(pane, 'launch')
+  expect(launch).toContain('Launch: 22 Oct')
+  expect(launch).toContain('Done17%')
+  expect(launch).toContain('WIP33%')
+  expect(launch).toContain('In review17%')
+  expect(launch).toContain('Blocked17%')
+})
+
+// ---------------------------------------------------------------- Build
+
+test('build: a step checklist ticks and unticks; Add queues only the ticked items, tagged, with one report rule', async ($, on) => {
+  const { sent } = world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // With north stars set, Build opens on Scope.
+  expect(await shownAt(pane, 'check-B2.4')).toBe('☑ B2.4 Cite the source of each verdict: call and minute, doc section or task')
+  await pane.press({ key: 'check-B2.2' })
+  expect(await shownAt(pane, 'check-B2.2')).toContain('☐ B2.2')
+  await pane.press({ key: 'queue-scope' })
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await shownIn(band)).toContain('Build · Scope (B2)')
+  expect(await shownIn(band)).toContain('4 tags')
+  await dump('band-queued', band)
+  await send($, 'Go')
+  const block = contextOf(sent, 0)
+  expect(block).toContain('Scope, by the PM on Opus')
+  expect(block).toContain('- [B2.1] Read the task list in work/ and the API docs')
+  expect(block).not.toContain('[B2.2]')
+  expect(block).toContain('End your reply with one line per tag, 4 in all: `B2.1 · done`, or `B2.1 · skipped · <why>`. The desk checks every tag.')
+  // Sent once: the next prompt carries nothing.
+  await send($, 'Thanks')
+  expect(contextOf(sent, 1)).toBe('')
+})
+
+test('build: an item off by default stays out until ticked', async ($, on) => {
+  const { sent } = world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'open-step-plan' })
+  expect(await shownAt(pane, 'check-B3.4')).toContain('☐ B3.4')
+  await pane.press({ key: 'check-B3.4' })
+  await pane.press({ key: 'queue-plan' })
+  await send($, 'Go')
+  expect(contextOf(sent, 0)).toContain('- [B3.4] Plan fixed phases with dates instead')
+})
+
+// ---------------------------------------------------------------- the cross-check
+
+test('skipped: after the turn the desk shows what the agent left out; Send back resends those tags; Dismiss clears', async ($, on) => {
+  const { sent } = world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'queue-scope' })
+  await send($, 'Go')
+  await finish($, ['Scope synced.', 'B2.1 · done', 'B2.2 · done', 'B2.3 · done', 'B2.4 · skipped · no call notes yet'].join('\n'))
+  const card = await shownAt(pane, 'skipped-card')
+  expect(card).toContain('The agent skipped 2')
+  expect(card).toContain('B2.4 Cite the source of each verdict')
+  expect(card).toContain('no call notes yet')
+  expect(card).toContain('B2.5 Change no task until I confirm · not reported')
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await shownIn(band)).toContain('Skipped 2:B2.4, B2.5')
+  await dump('desk-skipped', pane)
+  await pane.press({ key: 'pane-sendback' })
+  await send($, 'Go on')
+  const block = contextOf(sent, 1)
+  expect(block).toContain('Do these now; they were skipped in the last turn:')
+  expect(block).toContain('- [B2.5] Change no task until I confirm')
+  expect(block).toContain('2 in all')
+  // Everything reported done this time: the card goes.
+  await finish($, 'B2.4 · done\nB2.5 · done', 't2')
+  expect(await pane.find({ key: 'skipped-card' })).toBeUndefined()
+})
+
+test('skipped: a turn with every tag done shows nothing; a prompt with no tags is never checked', async ($, on) => {
+  world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'open-step-measure' })
+  await pane.press({ key: 'queue-measure' })
+  await send($, 'Go')
+  await finish($, 'B6.1 · done\nB6.2 · done\nB6.3 · done')
+  expect(await pane.find({ key: 'skipped-card' })).toBeUndefined()
+  await send($, 'Hello')
+  await finish($, 'Hi', 't2')
+  expect(await pane.find({ key: 'skipped-card' })).toBeUndefined()
+})
+
+// ---------------------------------------------------------------- Fix and the police
+
+test('fix: a shorter checklist on a chosen scope; each item names its owner; drift runs Buoy', async ($, on) => {
+  const { sent } = world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'mode-fix' })
+  expect(await shownAt(pane, 'fix-scope')).toContain('This build ●')
+  expect(await shownAt(pane, 'fix-scope')).toContain('Feature A')
+  expect(await shownAt(pane, 'queue-fix')).toBe('Tick what to check')
+  await pane.press({ key: 'scope-Feature A' })
+  await pane.press({ key: 'check-F4' })
+  await pane.press({ key: 'check-F11' })
+  expect(await shownAt(pane, 'queue-fix')).toBe('Check 2')
+  await pane.press({ key: 'queue-fix' })
+  await send($, 'Go')
+  const block = contextOf(sent, 0)
+  expect(block).toContain('Check Feature A for each item below.')
+  expect(block).toContain('- [F4] Buttons: UI designer on Opus')
+  expect(block).toContain('- [F11] Design system drift: UI designer on Opus; run `npx --yes ahoybuoy@0.8.11 drift check --json` on the changed files')
+  expect(block).toContain('2 in all')
+})
+
+test('fix: carried over from production lists every filter, menu item and option, and colour tokens are checked', async ($, on) => {
+  const { sent } = world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'mode-fix' })
+  // Parity comes first in the list.
+  expect(await shownAt(pane, 'fix-items')).toMatch(/^☐ F1 Carried over from production☐ F2 Information architecture/)
+  for (const tag of ['F1', 'F5', 'F8']) await pane.press({ key: `check-${tag}` })
+  await dump('desk-fix', pane)
+  await pane.press({ key: 'queue-fix' })
+  await send($, 'Go')
+  const block = contextOf(sent, 0)
+  expect(block).toContain('- [F1] Carried over from production: UX designer on Opus; list every filter, menu item, menu option, column, action and state on the previous build or production, from its code and its live screen, then confirm each one exists here and name every one that is missing')
+  expect(block).toContain('- [F5] Colour tokens: UI designer on Opus; every colour comes from a token by role, never a raw hex value')
+  expect(block).toContain('- [F8] States: UI designer on Opus; hover, focus, disabled, loading, empty and error are all drawn')
+})
+
+test('build: UX lists everything the live screen has, and UI carries every item over and keeps to the tokens', async ($, on) => {
+  const { sent } = world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'open-step-ux' })
+  await pane.press({ key: 'queue-ux' })
+  await pane.press({ key: 'open-step-ui' })
+  expect(await shownAt(pane, 'step-ui')).toContain('B5 UI')
+  await dump('desk-ui', pane)
+  await pane.press({ key: 'queue-ui' })
+  await send($, 'Go')
+  const block = contextOf(sent, 0)
+  expect(block).toContain('UX, by the UX designer on Opus')
+  expect(block).toContain('- [B4.3] List everything the live or previous screen has: every filter, menu item, option, column, action and state')
+  expect(block).toContain('UI, by the UI designer on Opus')
+  expect(block).toContain('- [B5.2] Use colour tokens by role, never a raw hex value')
+  expect(block).toContain('- [B5.6] Carry over every item from the B4.3 list, or name each one dropped and why')
+  expect(block).toContain('- [B4.6] Cover first run and permission denied, such as microphone access')
+  expect(block).toContain('- [B4.7] Check for dark patterns: hidden costs, forced renewals, shaming opt-outs, pre-ticked consent')
+  expect(block).toContain('- [B5.8] Stress-test long strings and a second language: nothing clips')
+  expect(block).toContain('- [B5.9] Keep personal data out of logs, URLs and shared views')
+  expect(block).toContain('16 in all')
+})
+
+test('build: the north stars carry a guardrail, and the plan a time budget and kill criteria', async ($, on) => {
+  const { sent } = world(on)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'queue-stars' })
+  await pane.press({ key: 'open-step-plan' })
+  await pane.press({ key: 'queue-plan' })
+  await send($, 'Go')
+  const block = contextOf(sent, 0)
+  expect(block).toContain('- [B1.6] Name one guardrail metric that must not get worse')
+  expect(block).toContain('- [B3.6] Set a time budget and kill criteria: stop if X by date Y')
+})
+
+test('fix: target sizes, long strings, dark patterns and personal data are four more checks', async ($, on) => {
+  const { sent } = world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'mode-fix' })
+  for (const tag of ['F12', 'F13', 'F14', 'F15']) await pane.press({ key: `check-${tag}` })
+  await pane.press({ key: 'queue-fix' })
+  await send($, 'Go')
+  const block = contextOf(sent, 0)
+  expect(block).toContain('- [F12] Target sizes: QA on Sonnet; measure the smallest target: 24 by 24 CSS px on web, 44 pt on iOS, 48 dp on Android')
+  expect(block).toContain('- [F13] Long strings and a second language: UI designer on Opus; nothing clips or overflows')
+  expect(block).toContain('- [F14] Dark patterns: UX designer on Opus; no hidden costs, forced renewals, shaming opt-outs or pre-ticked consent')
+  expect(block).toContain('- [F15] Personal data: QA on Sonnet; none in logs, URLs or shared views')
+  expect(block).toContain('4 in all')
+})
+
+test('crabs: drawn at 36 px on a desktop', async ($, on) => {
+  world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const crabs = (await pane.findAll({ type: 'Svg' })).map(propsOf).filter(one => /queued|waiting/.test(String(one.alt)))
+  expect(crabs.length).toBeGreaterThan(0)
+  for (const one of crabs) expect([one.width, one.height]).toEqual([36, 36])
+})
+
+test('crabs: every role has its own colour and its own look', () => {
+  const roles = ['cpo', 'pm', 'research', 'ux', 'ui', 'copy', 'qa', 'head', 'police']
+  const bodies = roles.map(id => ROLES[id]?.color)
+  expect(new Set(bodies).size).toBe(roles.length)
+  // The pixel maps differ too, so two roles never share a silhouette even in grey.
+  const shapes = roles.map(id => crabSvg(id, 'off', 36).replace(/fill="#[0-9a-f]{6}"/g, ''))
+  expect(new Set(shapes).size).toBe(roles.length)
+  const out = (globalThis as unknown as { console: { log: (line: string) => void } }).console
+  const lineup = { type: 'Box', props: { flexDirection: 'row', gap: 2 }, children: roles.map(id => ({ type: 'Box', props: { flexDirection: 'column', alignItems: 'center' }, children: [{ type: 'Svg', props: { source: crabSvg(id, 'idle', 72), alt: id, width: 72, height: 72 } }, { type: 'Text', props: { dimColor: true }, children: [ROLES[id]?.name ?? id] }] })) }
+  out.log(`DUMP:band-crabs:${JSON.stringify(lineup)}`)
+})
+
+test('police: called by hand from the bottom row; it carries no tags and names what was skipped', async ($, on) => {
+  const { sent } = world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const order = JSON.stringify(await pane.drawn())
+  expect(order.indexOf('"police"')).toBeGreaterThan(order.indexOf('"mode"'))
+  await pane.press({ key: 'queue-scope' })
+  await send($, 'Go')
+  await finish($, 'B2.1 · done')
+  await pane.press({ key: 'police-flag' })
+  await send($, 'Check it')
+  const block = contextOf(sent, 1)
+  expect(block).toContain('Police, by the Police on Opus')
+  expect(block).toContain('AGENTS.md')
+  expect(block).toContain('It left out: B2.2, B2.3, B2.4, B2.5.')
+  expect(block).not.toContain('one line per tag')
+})
+
+// ---------------------------------------------------------------- Ready for engineers
+
+const RULES_MD = ['# Rules', '', '## Design phase', '- Push to the work branch', '- Deploy the review link', '', '## Hand-off', '- Merge the shared branch', '- `bunx tsc --noEmit`', '- Run the tests', '', '## Other', '- not a phase step'].join('\n')
+
+test('switch: off by default with its line; on says what it runs; the rules file lists each phase', async ($, on) => {
+  const { store } = world(on, { ...PROJECT, 'CLAUDE.md': RULES_MD })
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const phase = await shownAt(pane, 'phase')
+  expect(phase).toContain('Ready for engineersOff')
+  expect(phase).toContain('Off while the team reviews. Pixel-perfect UI, fast and lean, no engineering checks.')
+  expect(phase).toContain('· Push to the work branch')
+  expect(phase).not.toContain('Merge the shared branch')
+  await pane.press({ key: 'phase-switch' })
+  expect(store['v4.handoff']).toBe(true)
+  const onPhase = await shownAt(pane, 'phase')
+  expect(onPhase).toContain('Approved. Runs merge, typecheck, tests and screenshots, then opens the pull request.')
+  expect(onPhase).toContain('· bunx tsc --noEmit')
+  expect(onPhase).not.toContain('not a phase step')
+  await dump('desk-handoff', pane)
+})
+
+test('switch: without a rules file the desk says where the lists go, and invents no step', async ($, on) => {
+  world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await shownAt(pane, 'phase')).toContain('Add "Design phase" and "Hand-off" lists to the rules file')
+})
+
+test('prompts: the design phase rides with Build or Fix work when off, the hand-off when on, each with the rules list', async ($, on) => {
+  const { sent } = world(on, { ...PROJECT, 'CLAUDE.md': RULES_MD })
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'queue-scope' })
+  await send($, 'Go')
+  const design = contextOf(sent, 0)
+  expect(design).toContain('Design phase: nothing goes to engineers yet.')
+  expect(design).toContain('Skip merging the shared branch (that happens once a day), typecheck and tests, and say in one line which you skipped.')
+  expect(design).toContain('Run exactly these, from CLAUDE.md; add no step it does not list:\n- Push to the work branch')
+  expect(design).not.toContain('Hand-off:')
+  await finish($, 'B2.1 · done')
+  await pane.press({ key: 'phase-switch' })
+  await pane.press({ key: 'queue-scope' })
+  await send($, 'Go')
+  const handoff = contextOf(sent, 1)
+  expect(handoff).toContain('Hand-off: the team approved this design; make it ready for engineers, and change nothing the team approved.')
+  expect(handoff).toContain('where a test checks wording, rewrite it to check behaviour')
+  expect(handoff).toContain('- bunx tsc --noEmit')
+  // A plain prompt with no Build or Fix work carries no phase.
+  await send($, 'What do you think?')
+  expect(contextOf(sent, 2)).toBe('')
+})
+
+test('words: "hand-off" turns hand-off on with the desk closed; an unclear push gets the one question', async ($, on) => {
+  const { sent, store } = world(on, PROJECT)
+  await start($)
+  await send($, 'Make this hand-off ready')
+  expect(store['v4.handoff']).toBe(true)
+  expect(contextOf(sent, 0)).toContain('Hand-off: the team approved this design')
+  await send($, 'Push it')
+  expect(contextOf(sent, 1)).toContain('Before you push, ask me one question and wait: "Design push or hand-off?"')
+  await send($, 'Do a design push to the review link')
+  expect(contextOf(sent, 2)).toBe('')
+})
+
+test('tracking: each round shows its tokens and time; the idea adds up to its cost to approval; a skipped check says what it saved', async ($, on) => {
+  const { clock } = world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await pane.find({ key: 'tracking' })).toBeUndefined()
+  // Two design rounds.
+  for (const [i, tokens] of [2_000_000, 3_000_000].entries()) {
+    await pane.press({ key: 'queue-scope' })
+    await send($, 'Go')
+    await finish($, `Live at https://review.example/x\nB2.1 · done`, `d${i}`, tokens, 7 * 60_000)
+  }
+  let card = await shownAt(pane, 'tracking')
+  expect(card).toContain('3Mtokens')
+  expect(card).toContain('7 minask to live link')
+  expect(card).toContain('This idea so far: 5M tokens over 2 rounds')
+  expect(await shownAt(pane, 'saved')).toBe('Skipped merge, typecheck and tests')
+  // The team reviews for two days, then the hand-off.
+  await clock.advance(2 * 24 * 60 * 60_000)
+  await pane.press({ key: 'phase-switch' })
+  await pane.press({ key: 'queue-scope' })
+  await send($, 'Go')
+  await finish($, 'PR https://pr.example/1\nNeeds an engineer: the API returns no empty state\nNeeds an engineer: none', 'h1', 14_000_000, 26 * 60_000)
+  card = await shownAt(pane, 'tracking')
+  expect(card).toContain('26 minask to pull request')
+  expect(card).toContain('Cost to approval: 5M design + 14M hand-off = 19M · waited 2 d 0 h')
+  expect(await shownAt(pane, 'engineer-0')).toBe('Needs an engineer: the API returns no empty state')
+  expect(await pane.find({ key: 'engineer-1' })).toBeUndefined()
+  // Off again starts the next idea; its design round now knows what the skipped checks cost.
+  await pane.press({ key: 'phase-switch' })
+  await pane.press({ key: 'queue-scope' })
+  await send($, 'Go')
+  await finish($, 'https://review.example/y', 'd3', 3_000_000, 7 * 60_000)
+  expect(await shownAt(pane, 'tracking')).toContain('This idea so far: 3M tokens over 1 round')
+  expect(await shownAt(pane, 'saved')).toBe('Skipped merge, typecheck and tests · saved about 11.3M tokens and 19 min')
+  // The next idea starts clean: no engineer list from the last hand-off, and an unmeasured peak shows a dash.
+  expect(await pane.find({ key: 'engineer-0' })).toBeUndefined()
+  expect(await shownAt(pane, 'tracking')).toContain('--peak context')
+  // One filled action: the switch is never the primary button.
+  expect(propsOf(await pane.find({ key: 'phase-switch' })).variant).toBeUndefined()
+  await dump('desk-tracking', pane)
+})
+
+test('flags: a long memory index and idle worktrees show as quiet lines', async ($, on) => {
+  world(on, PROJECT, {}, {
+    stats: { 'memory/MEMORY.md': { size: 7_600 }, '/old-tree': { mtimeMs: Date.UTC(2026, 8, 1) } },
+    worktrees: 'worktree /work/app\nHEAD abc\n\nworktree /old-tree\nHEAD def\n',
+  })
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await shownAt(pane, 'flag-0')).toContain('Memory index is 7.4 KB')
+  expect(await shownAt(pane, 'flag-1')).toContain('1 worktree untouched for 2 weeks')
+})
+
+test('setup: a new version asks for the base first and is tagged S1 to S5', async ($, on) => {
+  const { sent } = world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'setup-queue' })
+  await send($, 'New version')
+  const block = contextOf(sent, 0)
+  expect(block).toContain('- [S1] Ask me which shared branch is the base. Never guess')
+  expect(block).toContain('- [S5] Update any scripts that name the old base')
+  expect(block).toContain('Only then the first push.')
+  expect(block).toContain('5 in all')
+})

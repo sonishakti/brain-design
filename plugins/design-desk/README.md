@@ -1,0 +1,71 @@
+# Design desk 3.5
+
+A quiet desk. It adds nothing to a prompt until you tap. Each tap shows above the prompt box with a × to remove it, rides on your next prompt once, or goes alone with Send now. The On button switches the whole desk off.
+
+## What it shows, top to bottom
+
+| Part | Reads | You can |
+|---|---|---|
+| North stars (L1) | `work/northstars.md` | See the two goals side by side. Check current numbers asks for PostHog in chat. |
+| Launch (L2) | `work/registry.yaml` and every `work/**/F*.md` | See the next release date and the Done, WIP, In review and Blocked shares of its tasks. |
+| Build | the six steps below | Open a step, tick its checklist, Add it. |
+| Fix | the fifteen checks below | Pick This build or a feature, tick what to check, Check. |
+| Skipped | the agent's last reply | See which tags it left out or skipped. Send back, or Dismiss. |
+| Police | | Flag the agent by hand. It audits the last turn and writes a case. |
+
+## Ready for engineers
+
+One switch under Build and Fix, Off by default.
+
+- **Off, the design phase:** pixel-perfect UI, fast and lean. With Build or Fix work, the prompt says: push, deploy the review link, check the screen once, and skip the shared-branch merge, typecheck and tests.
+- **On, the hand-off:** merge the shared branch, typecheck, run and fix the tests, screenshot every state against the approved review link, then push to the final branch and update the pull request. The reply ends with what still needs an engineer.
+- **Desk closed:** the word "hand-off" turns it on; a push that names neither phase gets one question, "Design push or hand-off?"
+- **The rules file decides the steps.** The desk reads `CLAUDE.local.md`, then `CLAUDE.md`, then `AGENTS.md` for two lists and adds them to the prompt word for word. It never adds a step of its own:
+
+```md
+## Design phase
+- <each step the design phase runs>
+
+## Hand-off
+- <each step the hand-off runs>
+```
+
+**Tracking**, read from the session's own usage: each round's tokens, time from ask to the link, and its largest request (peak context); each idea's cost to approval and how long it waited for review. A design round shows one quiet line on what the skipped checks saved, with numbers once a hand-off has been measured.
+
+**Housekeeping flags**, quiet lines only: history past 150k tokens, a memory index past 5 KB, worktrees untouched for two weeks.
+
+**New version setup:** Set up adds five tagged steps (S1 to S5): ask which shared branch is the base, never guess; take it once into a work branch and a final branch; name the review and final links; update the allowed folders; update scripts that name the old base. Then the first push.
+
+## Tags and the cross-check
+
+Every item the desk sends carries a tag: `B2.4` for Build step 2, item 4, or `F3` for a Fix check. The prompt ends by asking for one line per tag, `B2.4 · done` or `B2.4 · skipped · <why>`. When the turn ends, the desk lists every tag that is missing or skipped. It never blocks, retries or detects anything by itself.
+
+| Tag | Build step | Role |
+|---|---|---|
+| B1 | North stars | CPO on Opus |
+| B2 | Scope | PM on Opus |
+| B3 | Stories and plan | PM on Opus |
+| B4 | UX: read what exists, list everything the live screen has, map every path, reuse patterns | UX designer on Opus |
+| B5 | UI: library components, colour tokens, type and spacing steps, every state, contrast, carry every B4.3 item over, copy | UI designer on Opus |
+| B6 | Measure | QA on Sonnet |
+
+Fix: F1 Carried over from production (every filter, menu item, option, column, action and state), F2 Information architecture, F3 Flows, F4 Buttons, F5 Colour tokens, F6 Type scale, F7 Spacing, F8 States, F9 Light and dark, F10 Copy, F11 Design system drift (runs Buoy), F12 Target sizes, F13 Long strings and a second language, F14 Dark patterns, F15 Personal data.
+
+Build also asks for a guardrail metric (B1.6), a time budget and kill criteria (B3.6), first run and permission denied (B4.6), a dark-patterns check (B4.7), long strings and a second language (B5.8), and no personal data in logs (B5.9).
+
+## The files it reads
+
+```md
+<!-- work/northstars.md: two at most -->
+- < 2 min · Time to first value · p80 of new users
+- 90% · Task success rate · all active users
+```
+
+`work/registry.yaml` holds `releases:` with `name` and `date: YYYY-MM-DD`; the desk shows the first one on or after today. Each feature file's frontmatter has `name:` and a `tasks:` list whose items carry `stage:`. Stages follow a ten-stage work system: Done is Done; Review is In review; Blocked is Blocked; Research, UX, UI, Build and QA are WIP; Open is to do; Descoped is left out.
+
+## Checks
+
+```sh
+claude plugin validate .
+claude plugin test .
+```

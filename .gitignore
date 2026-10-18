@@ -1,0 +1,6 @@
+node_modules/
+.DS_Store
+plugins/design-desk/.claude-plugin/types/
+projects/*.md
+!projects/README.md
+!projects/example.md

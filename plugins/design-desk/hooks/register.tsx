@@ -1,0 +1,782 @@
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
+
+import type { Idea, Launch, Mode, NorthStar, Queued, Round, Skipped, Tagged } from '../types'
+import { crabSvg } from './crabs'
+import type { Mood } from './crabs'
+import {
+  ASK_PHASE,
+  FILES,
+  HISTORY_LIMIT,
+  IDLE_WORKTREE_MS,
+  MEMORY_LIMIT,
+  NO_RULES,
+  RULES_FILES,
+  SWITCH_LINE,
+  FIX_ITEMS,
+  PLACEHOLDER_STARS,
+  ROLES,
+  STEPS,
+  buildBlock,
+  contextOf,
+  designPrompt,
+  handoffPrompt,
+  isHandoffAsk,
+  isUnclearPush,
+  isWork,
+  needsEngineer,
+  parsePhaseRules,
+  setupBlock,
+  shortCount,
+  shortTime,
+  tokensOf,
+  crossCheck,
+  featureName,
+  fixBlock,
+  isTicked,
+  launchOf,
+  nextRelease,
+  numbersBlock,
+  parseNorthStars,
+  policeBlock,
+  promptOf,
+  sendBackBlock,
+  shareOf,
+  shortLine,
+  stagesOf,
+  tagsOf,
+} from './desk'
+
+const PANE = 'design-desk'
+
+/** Where the desk keeps its choices between sessions. Keys of their own, so an older desk's never ride. */
+const STORE = {
+  isOn: 'v4.isOn',
+  mode: 'v4.mode',
+  queue: 'v4.queue',
+  checked: 'v4.checked',
+  fixScope: 'v4.fixScope',
+  expected: 'v4.expected',
+  handoff: 'v4.handoff',
+  rounds: 'v4.rounds',
+  idea: 'v4.idea',
+} as const
+
+const BUILD_SCOPE = 'This build'
+
+const isOn = atom({ plugin: 'design-desk', key: 'isOn' } as const, true)
+const mode = atom({ plugin: 'design-desk', key: 'mode' } as const, 'build' as Mode)
+const queue = atom({ plugin: 'design-desk', key: 'queue' } as const, [] as Queued[])
+const stars = atom({ plugin: 'design-desk', key: 'stars' } as const, [] as NorthStar[])
+const launch = atom({ plugin: 'design-desk', key: 'launch' } as const, null as Launch | null)
+const features = atom({ plugin: 'design-desk', key: 'features' } as const, [] as string[])
+const step = atom({ plugin: 'design-desk', key: 'step' } as const, '')
+const checked = atom({ plugin: 'design-desk', key: 'checked' } as const, {} as Record<string, boolean>)
+const fixScope = atom({ plugin: 'design-desk', key: 'fixScope' } as const, BUILD_SCOPE)
+const expected = atom({ plugin: 'design-desk', key: 'expected' } as const, [] as Tagged[])
+const skipped = atom({ plugin: 'design-desk', key: 'skipped' } as const, [] as Skipped[])
+const NEW_IDEA: Idea = { tokens: 0, designTokens: 0, rounds: 0, lastDesignAt: 0, waitedMs: 0, isHandedOff: false }
+const handoff = atom({ plugin: 'design-desk', key: 'handoff' } as const, false)
+const phaseRules = atom({ plugin: 'design-desk', key: 'phaseRules' } as const, NO_RULES)
+const rounds = atom({ plugin: 'design-desk', key: 'rounds' } as const, [] as Round[])
+const idea = atom({ plugin: 'design-desk', key: 'idea' } as const, NEW_IDEA)
+const engineer = atom({ plugin: 'design-desk', key: 'needsEngineer' } as const, [] as string[])
+const flags = atom({ plugin: 'design-desk', key: 'flags' } as const, [] as string[])
+
+/** Prompts the designer sends; a peer's, a notification's or the desk's own carry nothing. */
+const FROM_THE_DESIGNER = new Set(['composer', 'bridge', 'sdk', 'slack-ping'])
+
+/** The crab's size on a desktop, in CSS px. */
+const CRAB = 36
+
+const CLAY = '#D97757'
+const MUTED = '#8A8F98'
+/** The launch bar's four groups, in the order drawn, each with its hue. */
+const GROUPS = [
+  { id: 'done', name: 'Done', color: '#16A34A' },
+  { id: 'wip', name: 'WIP', color: CLAY },
+  { id: 'review', name: 'In review', color: '#8A93A6' },
+  { id: 'blocked', name: 'Blocked', color: '#C2410C' },
+] as const
+
+/** The session this module serves: where the plugin, the design brain and the project are. */
+const session = {
+  plugin: '',
+  brain: '',
+  project: '.',
+  /** The round under way: which phase rode on the prompt, when it was sent, and its largest request so far. */
+  round: null as null | { phase: 'design' | 'handoff'; at: number; peak: number },
+}
+
+// ------------------------------------------------------------------ state helpers
+
+const keep = async <T,>($: EngineInterface, key: string, value: T) => {
+  await $.store.set(key, value as never)
+}
+
+const setOn = async ($: EngineInterface, value: boolean) => {
+  await update($, isOn, () => value)
+  await keep($, STORE.isOn, value)
+}
+
+const setMode = async ($: EngineInterface, value: Mode) => {
+  await update($, mode, () => value)
+  await keep($, STORE.mode, value)
+}
+
+const setHandoff = async ($: EngineInterface, value: boolean) => {
+  // Turning it off after a hand-off starts the next idea.
+  if (!value && (await read($, idea)).isHandedOff) {
+    await update($, idea, () => NEW_IDEA)
+    await keep($, STORE.idea, NEW_IDEA)
+    await update($, engineer, () => [])
+  }
+  await update($, handoff, () => value)
+  await keep($, STORE.handoff, value)
+}
+
+const storeQueue = async ($: EngineInterface, next: Queued[]) => {
+  await update($, queue, () => next)
+  await keep($, STORE.queue, next)
+}
+
+const storeExpected = async ($: EngineInterface, next: Tagged[]) => {
+  await update($, expected, () => next)
+  await keep($, STORE.expected, next)
+}
+
+/** A tap adds its block, or replaces the block of the same key; tapped again unchanged, it comes off. */
+const addBlock = async ($: EngineInterface, block: Queued) => {
+  if (!(await read($, isOn))) return
+  const list = await read($, queue)
+  const same = list.find(one => one.key === block.key)
+  if (same !== undefined && JSON.stringify(same) === JSON.stringify(block)) return storeQueue($, list.filter(one => one.key !== block.key))
+  return storeQueue($, same === undefined ? [...list, block] : list.map(one => (one.key === block.key ? block : one)))
+}
+
+const removeBlock = async ($: EngineInterface, key: string) => storeQueue($, (await read($, queue)).filter(one => one.key !== key))
+
+const toggleItem = async ($: EngineInterface, tag: string, isOnNow: boolean) => {
+  const next = { ...(await read($, checked)), [tag]: !isOnNow }
+  await update($, checked, () => next)
+  await keep($, STORE.checked, next)
+}
+
+const setFixScope = async ($: EngineInterface, scope: string) => {
+  await update($, fixScope, () => scope)
+  await keep($, STORE.fixScope, scope)
+}
+
+/** A path with its links and dots resolved, or as given when it cannot be. */
+const realPath = async ($: EngineInterface, path: string) => {
+  try {
+    return (await $.fs.stat(path, { resolve: true })).realPath ?? path
+  } catch {
+    return path
+  }
+}
+
+const readText = async ($: EngineInterface, path: string) => {
+  try {
+    return await $.fs.read(path)
+  } catch {
+    return ''
+  }
+}
+
+const listOf = async ($: EngineInterface, path: string) => {
+  try {
+    return await $.fs.list(path)
+  } catch {
+    return []
+  }
+}
+
+/** Every feature file under work/: project / epic / F<n>-<name>.md, one or two folders down. */
+const featureFiles = async ($: EngineInterface) => {
+  const root = `${session.project}/${FILES.work}`
+  const found: { path: string; name: string }[] = []
+  const walk = async (folder: string, depth: number) => {
+    for (const entry of await listOf($, folder)) {
+      const path = `${folder}/${entry.name}`
+      if (entry.kind === 'dir' && depth < 3) await walk(path, depth + 1)
+      else if (entry.kind === 'file' && /^F\d+.*\.md$/.test(entry.name)) found.push({ path, name: entry.name })
+    }
+  }
+  await walk(root, 1)
+  return found
+}
+
+/** The phase lists from the project's rules file: the first file that has them. */
+const loadRules = async ($: EngineInterface) => {
+  for (const file of RULES_FILES) {
+    const rules = parsePhaseRules(await readText($, `${session.project}/${file}`), file)
+    if (rules.source !== '') {
+      await update($, phaseRules, () => rules)
+      return
+    }
+  }
+  await update($, phaseRules, () => NO_RULES)
+}
+
+/** Quiet housekeeping flags: a long history, a long memory index, worktrees nobody touched in two weeks. */
+const loadFlags = async ($: EngineInterface) => {
+  const found: string[] = []
+  const last = (await read($, rounds)).at(-1)
+  if (last !== undefined && last.peak > HISTORY_LIMIT) found.push(`History is ${shortCount(last.peak)} tokens · start a fresh session`)
+  const home = await $.env.get('HOME')
+  if (home !== undefined) {
+    const slug = session.project.replace(/[^A-Za-z0-9]/g, '-')
+    try {
+      const memory = await $.fs.stat(`${home}/.claude/projects/${slug}/memory/MEMORY.md`)
+      if (memory.size > MEMORY_LIMIT) found.push(`Memory index is ${(memory.size / 1024).toFixed(1)} KB`)
+    } catch {
+      // No memory index: nothing to flag.
+    }
+  }
+  try {
+    const run = await $.process.run(['git', 'worktree', 'list', '--porcelain'], { cwd: session.project, timeoutMs: 5000 })
+    const paths = run.stdout
+      .split('\n')
+      .filter(line => line.startsWith('worktree '))
+      .map(line => line.slice('worktree '.length))
+      .slice(1)
+    const now = await $.clock.now()
+    let idle = 0
+    for (const path of paths) {
+      try {
+        if (now - (await $.fs.stat(path)).mtimeMs > IDLE_WORKTREE_MS) idle += 1
+      } catch {
+        // A worktree folder that is gone is git's to prune.
+      }
+    }
+    if (idle > 0) found.push(`${idle} ${idle === 1 ? 'worktree' : 'worktrees'} untouched for 2 weeks`)
+  } catch {
+    // Not a git folder: nothing to flag.
+  }
+  await update($, flags, () => found)
+}
+
+/** Reads the work/ files again: the north stars, the next release and every task stage. */
+const loadProject = async ($: EngineInterface) => {
+  const at = (file: string) => `${session.project}/${file}`
+  const readStars = parseNorthStars(await readText($, at(FILES.stars)))
+  await update($, stars, () => readStars)
+  const today = new Date(await $.clock.now()).toISOString().slice(0, 10)
+  const release = nextRelease(await readText($, at(FILES.registry)), today)
+  const allStages: string[] = []
+  const names: string[] = []
+  for (const file of await featureFiles($)) {
+    const text = await readText($, file.path)
+    allStages.push(...stagesOf(text))
+    names.push(featureName(text, file.name))
+  }
+  const theLaunch = launchOf(allStages, release)
+  await update($, launch, () => theLaunch)
+  await update($, features, () => names)
+}
+
+const openDesk = ($: EngineInterface) => $.ui.open({ id: PANE, title: 'Design desk', focus: true, closeOnEscape: true })
+
+/** The queue goes out: its tags wait for the agent's report, and the last report's gaps clear. */
+const sendOut = async ($: EngineInterface, typed = '') => {
+  const list = await read($, queue)
+  // The words "hand-off" turn hand-off on, desk open or not; the phase rides with Build or Fix work.
+  if (isHandoffAsk(typed) && !(await read($, handoff))) await setHandoff($, true)
+  const isHandoff = await read($, handoff)
+  const rules = await read($, phaseRules)
+  const phase = isWork(list) || isHandoffAsk(typed) ? (isHandoff ? handoffPrompt(rules) : designPrompt(rules)) : isUnclearPush(typed) ? ASK_PHASE : ''
+  const text = promptOf(list, phase)
+  if (text === undefined) return undefined
+  session.round = phase === '' || phase === ASK_PHASE ? null : { phase: isHandoff ? 'handoff' : 'design', at: await $.clock.now(), peak: 0 }
+  await storeExpected($, tagsOf(list))
+  await update($, skipped, () => [])
+  await storeQueue($, [])
+  return text
+}
+
+/** Send now: the queued blocks go as a prompt of their own. */
+const sendNow = async ($: EngineInterface) => {
+  const text = await sendOut($)
+  if (text !== undefined) await $.prompt.submit({ text, asUser: true })
+}
+
+/** A round ends: what it cost, read from the session's own usage, added to the idea under way. */
+const recordRound = async ($: EngineInterface, answer: string, tokens: number, ms: number) => {
+  const now = session.round
+  session.round = null
+  if (now === null) return
+  const round: Round = { at: now.at, phase: now.phase, tokens, ms, peak: now.peak, hasLink: /https?:\/\/\S+/.test(answer) }
+  const list = [...(await read($, rounds)), round].slice(-40)
+  await update($, rounds, () => list)
+  await keep($, STORE.rounds, list)
+  const before = (await read($, idea)).isHandedOff && round.phase === 'design' ? NEW_IDEA : await read($, idea)
+  const next: Idea =
+    round.phase === 'design'
+      ? { ...before, tokens: before.tokens + tokens, designTokens: before.designTokens + tokens, rounds: before.rounds + 1, lastDesignAt: round.at + ms }
+      : {
+          ...before,
+          tokens: before.tokens + tokens,
+          rounds: before.rounds + 1,
+          waitedMs: before.waitedMs === 0 && before.lastDesignAt > 0 ? Math.max(0, round.at - before.lastDesignAt) : before.waitedMs,
+          isHandedOff: true,
+        }
+  await update($, idea, () => next)
+  await keep($, STORE.idea, next)
+  if (round.phase === 'handoff') await update($, engineer, () => needsEngineer(answer))
+  await loadFlags($)
+}
+
+/**
+ * What skipping the engineering checks saved in a design round: the average hand-off round against the
+ * average design round, once both have been measured. Null until then, so the line never guesses.
+ */
+const savedBy = (list: Round[]) => {
+  const design = list.filter(one => one.phase === 'design')
+  const handoffs = list.filter(one => one.phase === 'handoff')
+  if (design.length === 0 || handoffs.length === 0) return null
+  const mean = (values: number[]) => values.reduce((sum, one) => sum + one, 0) / values.length
+  const tokens = mean(handoffs.map(one => one.tokens)) - mean(design.map(one => one.tokens))
+  const ms = mean(handoffs.map(one => one.ms)) - mean(design.map(one => one.ms))
+  return tokens > 0 ? { tokens, ms: Math.max(0, ms) } : null
+}
+
+// ------------------------------------------------------------------ the hooks
+
+export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    await $.command.register({ name: 'desk', description: 'Open the design desk: north stars, launch, and the Build and Fix checklists' })
+    session.plugin = $.plugin.root
+    session.brain = await realPath($, `${$.plugin.root}/../..`)
+    session.project = e.cwd
+    const storedOn = await $.store.get(STORE.isOn)
+    await update($, isOn, () => storedOn !== false)
+    const storedMode = await $.store.get(STORE.mode)
+    await update($, mode, (): Mode => (storedMode === 'fix' ? 'fix' : 'build'))
+    const storedQueue = await $.store.get(STORE.queue)
+    await update($, queue, () =>
+      Array.isArray(storedQueue)
+        ? storedQueue.filter((one): one is Queued => one !== null && typeof one === 'object' && typeof (one as Queued).key === 'string' && Array.isArray((one as Queued).lines) && Array.isArray((one as Queued).tags))
+        : [],
+    )
+    const storedChecked = await $.store.get(STORE.checked)
+    await update($, checked, () =>
+      storedChecked !== null && typeof storedChecked === 'object' && !Array.isArray(storedChecked)
+        ? Object.fromEntries(Object.entries(storedChecked as Record<string, unknown>).filter((pair): pair is [string, boolean] => typeof pair[1] === 'boolean'))
+        : {},
+    )
+    const storedScope = await $.store.get(STORE.fixScope)
+    await update($, fixScope, () => (typeof storedScope === 'string' && storedScope !== '' ? storedScope : BUILD_SCOPE))
+    const storedFlag = (await $.store.get(STORE.handoff)) === true
+    const storedExpected = await $.store.get(STORE.expected)
+    await update($, expected, () =>
+      Array.isArray(storedExpected) ? storedExpected.filter((one): one is Tagged => one !== null && typeof one === 'object' && typeof (one as Tagged).tag === 'string') : [],
+    )
+    await update($, skipped, () => [])
+    await update($, step, () => '')
+    await update($, handoff, () => storedFlag)
+    const storedRounds = await $.store.get(STORE.rounds)
+    await update($, rounds, () => (Array.isArray(storedRounds) ? (storedRounds as Round[]).filter(one => one !== null && typeof one === 'object' && typeof one.tokens === 'number').slice(-40) : []))
+    const storedIdea = await $.store.get(STORE.idea)
+    await update($, idea, () => (storedIdea !== null && typeof storedIdea === 'object' && typeof (storedIdea as Idea).tokens === 'number' ? (storedIdea as Idea) : NEW_IDEA))
+    await update($, engineer, () => [])
+    session.round = null
+    await loadProject($)
+    await loadRules($)
+    await loadFlags($)
+    return next(e)
+  })
+
+  on('command.run', { command: 'desk' }, async $ => {
+    await loadProject($)
+    await loadRules($)
+    await loadFlags($)
+    await openDesk($)
+    return { text: 'Design desk open.' }
+  })
+
+  // The only thing the desk adds to a prompt: the blocks the designer tapped, each visible above the box first.
+  on('prompt.submit', async ($, e, next) => {
+    if (!FROM_THE_DESIGNER.has(e.origin.kind) || !(await read($, isOn))) return next(e)
+    const text = await sendOut($, e.text)
+    if (text === undefined) return next(e)
+    return next({ ...e, context: [...(e.context ?? []), text] })
+  }).catch(($, e, next) => next(e))
+
+  // The largest request of the round: how much history it carried.
+  on('turn.step', async function* ($, e, next) {
+    const result = yield* next(e)
+    const usage = (result as { usage?: Parameters<typeof contextOf>[0] } | undefined)?.usage
+    if (session.round !== null && (e as { agentId?: string }).agentId === undefined) session.round.peak = Math.max(session.round.peak, contextOf(usage))
+    return result
+  })
+
+  // The cross-check: every tag the prompt carried must come back as done; what does not is shown, never acted on.
+  on('turn.complete', async ($, e, next) => {
+    const answered = await next(e)
+    if (e.agentId !== undefined) return answered
+    await loadProject($)
+    await recordRound($, e.answer, tokensOf(e.usage), e.durationMs)
+    const waiting = await read($, expected)
+    if (waiting.length === 0) return answered
+    const missed = crossCheck(waiting, e.answer)
+    await update($, skipped, () => missed)
+    await storeExpected($, [])
+    return answered
+  })
+
+  // ---------------------------------------------------------------- the band above the prompt
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.props.hasSurvey || !(await read($, isOn))) return next(e)
+    const list = await read($, queue)
+    const missed = await read($, skipped)
+    if (list.length === 0 && missed.length === 0) return next(e)
+    const { Box, Button, Text } = $.ui.resolve(e)
+    const tagCount = tagsOf(list).length
+    return (
+      <Box key="band" flexDirection="column" gap={0}>
+        {missed.length > 0 && (
+          <Box key="skipped" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
+            <Text color={CLAY} bold>
+              Skipped {missed.length}:
+            </Text>
+            <Text wrap="truncate-end">{shortLine(missed.map(one => one.tag).join(', '), 40)}</Text>
+            <Button key="band-sendback" label="Send back" variant="primary" onPress={() => void addBlock($, sendBackBlock(missed))} />
+            <Button key="band-police" label="Police" dimColor onPress={() => void addBlock($, policeBlock(session.plugin, session.brain, missed))} />
+            <Button key="band-dismiss" label="Dismiss" dimColor onPress={() => void update($, skipped, () => [])} />
+          </Box>
+        )}
+        {list.map(one => (
+          <Box key={`line-${one.key}`} flexDirection="row" gap={1} alignItems="center">
+            <Text color={CLAY}>{one.title}</Text>
+            <Text dimColor>{one.tags.length > 0 ? `${one.tags.length} ${one.tags.length === 1 ? 'tag' : 'tags'}` : ''}</Text>
+            <Button key={`remove-${one.key}`} label="×" plain dimColor onPress={() => void removeBlock($, one.key)} />
+          </Box>
+        ))}
+        {list.length > 0 && (
+          <Box key="band-actions" flexDirection="row" gap={1}>
+            <Text dimColor>{tagCount > 0 ? `Rides on your next prompt · ${tagCount} tags to report` : 'Rides on your next prompt'}</Text>
+            <Button key="send-now" label="Send now" variant={missed.length === 0 ? 'primary' : 'secondary'} onPress={() => void sendNow($)} />
+            <Button key="clear" label="Clear" dimColor onPress={() => void storeQueue($, [])} />
+          </Box>
+        )}
+      </Box>
+    )
+  })
+
+  // ---------------------------------------------------------------- the pane
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const elements = $.ui.resolve(e)
+    const { Box, Button, Text } = elements
+    const Svg = e.surface !== 'terminal' && 'Svg' in elements ? elements.Svg : undefined
+    const isDeskOn = await read($, isOn)
+    const list = await read($, queue)
+    const theStars = await read($, stars)
+    const theLaunch = await read($, launch)
+    const theFeatures = await read($, features)
+    const theMode = await read($, mode)
+    const chosenStep = await read($, step)
+    const ticks = await read($, checked)
+    const scope = await read($, fixScope)
+    const missed = await read($, skipped)
+    const isHandoff = await read($, handoff)
+    const rules = await read($, phaseRules)
+    const allRounds = await read($, rounds)
+    const theIdea = await read($, idea)
+    const forEngineer = await read($, engineer)
+    const quiet = await read($, flags)
+    const isQueued = (key: string) => list.some(one => one.key === key)
+
+    const crab = (key: string, role: string, mood: Mood) =>
+      Svg === undefined ? (
+        <Text key={key} color={mood === 'off' ? MUTED : (ROLES[role]?.color ?? CLAY)}>
+          ●
+        </Text>
+      ) : (
+        <Box key={key}>
+          <Svg source={crabSvg(role, mood, CRAB)} alt={`${ROLES[role]?.name ?? 'Desk'}, ${mood === 'work' ? 'queued' : 'waiting'}`} width={CRAB} height={CRAB} />
+        </Box>
+      )
+    const label = (key: string, text: string) => (
+      <Text key={key} dimColor>
+        {text}
+      </Text>
+    )
+    const onSwitch = <Button key="desk-switch" label={isDeskOn ? 'On' : 'Off'} onPress={() => void setOn($, !isDeskOn)} />
+
+    if (!isDeskOn) {
+      return (
+        <Box key="desk" flexDirection="column" gap={1}>
+          <Box key="off-row" flexDirection="row" justifyContent="space-between" alignItems="center">
+            <Text dimColor>Off: adds nothing to any prompt</Text>
+            {onSwitch}
+          </Box>
+        </Box>
+      )
+    }
+
+    // ---- L1: the north stars, two goals side by side. Goals only: no readings on the card.
+    const shown = theStars.length > 0 ? theStars : PLACEHOLDER_STARS
+    const northStars = (
+      <Box key="stars" flexDirection="column" gap={0}>
+        {label('stars-label', 'NORTH STARS')}
+        <Box key="stars-row" flexDirection="row" gap={1}>
+          {shown.map((one, i) => (
+            <Box key={`star-${i}`} flexDirection="column" flexGrow={1} borderStyle="round" borderColor={MUTED} paddingX={1}>
+              {Svg === undefined ? <Text bold>{one.big}</Text> : <Svg source={bigSvg(one.big)} alt={one.big} width={bigWidth(one.big)} height={36} />}
+              <Text>{one.goal}</Text>
+              <Text dimColor>{one.scope}</Text>
+            </Box>
+          ))}
+        </Box>
+        <Box key="stars-foot" flexDirection="row" justifyContent="flex-end">
+          <Button key="numbers" label={isQueued('numbers') ? 'Check current numbers ✓' : 'Check current numbers'} dimColor={!isQueued('numbers')} onPress={() => void addBlock($, numbersBlock(theStars))} />
+        </Box>
+      </Box>
+    )
+
+    // ---- L2: the launch, counted from the task stages in work/.
+    const launchBar =
+      theLaunch === null ? (
+        <Box key="launch" flexDirection="column">
+          <Text bold>Launch: --</Text>
+          <Text dimColor>Add work/registry.yaml and feature files to see progress</Text>
+        </Box>
+      ) : (
+        <Box key="launch" flexDirection="column" gap={0}>
+          <Text bold>{`Launch: ${theLaunch.date === '' ? '--' : theLaunch.date}`}</Text>
+          {Svg !== undefined && (
+            <Svg
+              source={launchSvg(theLaunch)}
+              alt={GROUPS.map(group => `${group.name} ${shareOf(theLaunch, group.id)}%`).join(', ')}
+              height={10}
+            />
+          )}
+          <Box key="launch-legend" flexDirection="row" columnGap={2} rowGap={0} flexWrap="wrap">
+            {GROUPS.map(group => (
+              <Box key={`legend-${group.id}`} flexDirection="row" gap={1}>
+                <Text color={group.color}>●</Text>
+                <Text>{group.name}</Text>
+                <Text dimColor>{`${shareOf(theLaunch, group.id)}%`}</Text>
+              </Box>
+            ))}
+          </Box>
+        </Box>
+      )
+
+    // ---- Build or Fix: one choice, then the On switch for the whole desk.
+    const isBuild = theMode === 'build'
+    const modeRow = (
+      <Box key="mode" flexDirection="row" justifyContent="space-between" alignItems="center">
+        <Box key="mode-pick" flexDirection="row" gap={1} alignItems="center">
+          <Button key="mode-build" label={isBuild ? 'Build ●' : 'Build'} dimColor={!isBuild} onPress={() => void setMode($, 'build')} />
+          <Button key="mode-fix" label={isBuild ? 'Fix' : 'Fix ●'} dimColor={isBuild} onPress={() => void setMode($, 'fix')} />
+          <Text dimColor>{isBuild ? 'Make something new, step by step' : 'Check and flag what is wrong'}</Text>
+        </Box>
+        {onSwitch}
+      </Box>
+    )
+
+    // ---- Ready for engineers: off is the design phase, on is the hand-off. The rules file says what each runs.
+    const phaseSteps = isHandoff ? rules.handoff : rules.design
+    const switchRow = (
+      <Box key="phase" flexDirection="column" gap={0}>
+        <Box key="phase-row" flexDirection="row" justifyContent="space-between" alignItems="center">
+          <Text bold>Ready for engineers</Text>
+          <Button key="phase-switch" label={isHandoff ? 'On' : 'Off'} dimColor={!isHandoff} onPress={() => void setHandoff($, !isHandoff)} />
+        </Box>
+        <Text dimColor>{isHandoff ? SWITCH_LINE.on : SWITCH_LINE.off}</Text>
+        {rules.source === '' ? (
+          <Text dimColor>{'Add "Design phase" and "Hand-off" lists to the rules file to set what each runs'}</Text>
+        ) : (
+          phaseSteps.map((line, i) => (
+            <Text key={`phase-step-${i}`} dimColor wrap="truncate-end">{`· ${line}`}</Text>
+          ))
+        )}
+      </Box>
+    )
+
+    // ---- What the switch saves, read from the session's own usage.
+    const last = allRounds.at(-1)
+    const saved = savedBy(allRounds)
+    const tracking =
+      last === undefined ? null : (
+        <Box key="tracking" flexDirection="column" borderStyle="round" borderColor={MUTED} paddingX={1}>
+          <Text dimColor>THIS ROUND</Text>
+          <Box key="tracking-row" flexDirection="row" gap={2}>
+            {[
+              [shortCount(last.tokens), 'tokens'],
+              [shortTime(last.ms), last.hasLink ? (last.phase === 'handoff' ? 'ask to pull request' : 'ask to live link') : 'ask to answer'],
+              [last.peak === 0 ? '--' : shortCount(last.peak), 'peak context'],
+            ].map(([value, word]) => (
+              <Box key={`tracking-${word}`} flexDirection="column">
+                <Text bold>{value}</Text>
+                <Text dimColor>{word}</Text>
+              </Box>
+            ))}
+          </Box>
+          <Text dimColor>
+            {theIdea.isHandedOff
+              ? `Cost to approval: ${shortCount(theIdea.designTokens)} design + ${shortCount(theIdea.tokens - theIdea.designTokens)} hand-off = ${shortCount(theIdea.tokens)}${theIdea.waitedMs > 0 ? ` · waited ${shortTime(theIdea.waitedMs)}` : ''}`
+              : `This idea so far: ${shortCount(theIdea.tokens)} tokens over ${theIdea.rounds} ${theIdea.rounds === 1 ? 'round' : 'rounds'}`}
+          </Text>
+        </Box>
+      )
+    const savedLine =
+      last === undefined || last.phase !== 'design' ? null : (
+        <Box key="saved">
+          <Text dimColor>
+            {saved === null ? 'Skipped merge, typecheck and tests' : `Skipped merge, typecheck and tests · saved about ${shortCount(saved.tokens)} tokens and ${shortTime(saved.ms)}`}
+          </Text>
+        </Box>
+      )
+    const engineerLines = forEngineer.slice(0, 4).map((line, i) => (
+      <Box key={`engineer-${i}`}>
+        <Text dimColor wrap="truncate-end">{`Needs an engineer: ${line}`}</Text>
+      </Box>
+    ))
+    const flagLines = quiet.map((line, i) => (
+      <Box key={`flag-${i}`} flexDirection="row" gap={1}>
+        <Text color="#B45309">●</Text>
+        <Text dimColor>{line}</Text>
+      </Box>
+    ))
+    const setupRow = (
+      <Box key="setup" flexDirection="row" justifyContent="space-between" alignItems="center">
+        <Text dimColor>New epic, feature set or version</Text>
+        <Button key="setup-queue" label={isQueued('setup') ? 'Set up ✓' : 'Set up'} dimColor={!isQueued('setup')} onPress={() => void addBlock($, setupBlock())} />
+      </Box>
+    )
+
+    const checkRow = (key: string, tag: string, text: string, isTickedNow: boolean) => (
+      <Button key={key} label={`${isTickedNow ? '☑' : '☐'} ${tag} ${text}`} plain dimColor={!isTickedNow} onPress={() => void toggleItem($, tag, isTickedNow)} />
+    )
+
+    // ---- Build: five steps; the open one shows its checklist and one filled action.
+    const openStep = chosenStep === '' ? (theStars.length === 0 ? 'stars' : 'scope') : chosenStep
+    const buildRows = STEPS.map(one => {
+      const isOpen = openStep === one.id
+      const block = buildBlock(one, ticks, session.plugin)
+      const queued = isQueued(block.key)
+      const role = ROLES[one.role]
+      return (
+        <Box key={`step-${one.id}`} flexDirection="column" {...(isOpen ? { borderStyle: 'round', borderColor: CLAY, paddingX: 1 } : {})}>
+          <Box key={`step-head-${one.id}`} flexDirection="row" gap={1} alignItems="center" justifyContent="space-between">
+            <Box key={`step-who-${one.id}`} flexDirection="row" gap={1} alignItems="center">
+              {crab(`crab-${one.id}`, one.role === 'cpo' ? 'cpo' : one.role, queued ? 'work' : 'idle')}
+              <Button key={`open-step-${one.id}`} label={`${one.tag} ${one.name}`} plain onPress={() => void update($, step, () => (isOpen ? 'none' : one.id))} />
+              <Text dimColor>{`${role?.name ?? ''} · ${role?.model ?? ''}`}</Text>
+            </Box>
+            <Text color={CLAY}>{queued ? 'QUEUED' : `${block.tags.length} of ${one.items.length}`}</Text>
+          </Box>
+          {isOpen && (
+            <Box key={`step-body-${one.id}`} flexDirection="column" gap={0} paddingLeft={4}>
+              {one.items.map(entry => checkRow(`check-${entry.tag}`, entry.tag, entry.text, isTicked(entry, ticks)))}
+              <Box key={`step-go-${one.id}`} flexDirection="row" justifyContent="flex-end">
+                <Button
+                  key={`queue-${one.id}`}
+                  label={queued ? `${one.name} ✓` : `Add ${one.name}`}
+                  {...(queued || block.tags.length === 0 ? { dimColor: true } : { variant: 'primary' as const })}
+                  onPress={() => void (block.tags.length === 0 ? undefined : addBlock($, block))}
+                />
+              </Box>
+            </Box>
+          )}
+        </Box>
+      )
+    })
+
+    // ---- Fix: what to check, then the shorter checklist and one filled action.
+    const scopes = [BUILD_SCOPE, ...theFeatures]
+    const fix = fixBlock(scope, ticks, session.plugin)
+    const fixQueued = isQueued(fix.key)
+    const fixArea = (
+      <Box key="fix" flexDirection="column" gap={1}>
+        <Box key="fix-scope" flexDirection="row" gap={1} flexWrap="wrap">
+          {scopes.map(name => (
+            <Button key={`scope-${name}`} label={scope === name ? `${name} ●` : name} dimColor={scope !== name} onPress={() => void setFixScope($, name)} />
+          ))}
+        </Box>
+        <Box key="fix-items" flexDirection="column" gap={0}>
+          {FIX_ITEMS.map(entry => checkRow(`check-${entry.tag}`, entry.tag, entry.text, isTicked(entry, ticks)))}
+        </Box>
+        <Box key="fix-go" flexDirection="row" justifyContent="flex-end">
+          <Button
+            key="queue-fix"
+            label={fixQueued ? 'Check these ✓' : fix.tags.length === 0 ? 'Tick what to check' : `Check ${fix.tags.length}`}
+            {...(fixQueued || fix.tags.length === 0 ? { dimColor: true } : { variant: 'primary' as const })}
+            onPress={() => void (fix.tags.length === 0 ? undefined : addBlock($, fix))}
+          />
+        </Box>
+      </Box>
+    )
+
+    // ---- What the agent left out of its last report, then the police, called by hand.
+    const skippedCard =
+      missed.length === 0 ? null : (
+        <Box key="skipped-card" flexDirection="column" borderStyle="round" borderColor={CLAY} paddingX={1}>
+          <Text bold color={CLAY}>{`The agent skipped ${missed.length}`}</Text>
+          {missed.slice(0, 6).map(one => (
+            <Text key={`skipped-${one.tag}`} wrap="truncate-end">{`${one.tag} ${shortLine(one.text, 48)} · ${one.reason}`}</Text>
+          ))}
+          <Box key="skipped-actions" flexDirection="row" gap={1}>
+            <Button key="pane-sendback" label="Send back" variant="primary" onPress={() => void addBlock($, sendBackBlock(missed))} />
+            <Button key="pane-dismiss" label="Dismiss" dimColor onPress={() => void update($, skipped, () => [])} />
+          </Box>
+        </Box>
+      )
+    const policeRow = (
+      <Box key="police" flexDirection="row" justifyContent="space-between" alignItems="center">
+        <Box key="police-who" flexDirection="row" gap={1} alignItems="center">
+          {crab('crab-police', 'police', isQueued('police') ? 'work' : 'idle')}
+          <Text dimColor>Police · when the agent broke a rule</Text>
+        </Box>
+        <Button key="police-flag" label={isQueued('police') ? 'Flagged ✓' : 'Flag the agent'} dimColor={!isQueued('police')} onPress={() => void addBlock($, policeBlock(session.plugin, session.brain, missed))} />
+      </Box>
+    )
+
+    return (
+      <Box key="desk" flexDirection="column" gap={1}>
+        {northStars}
+        {launchBar}
+        {modeRow}
+        {switchRow}
+        {isBuild ? (
+          <Box key="build" flexDirection="column" gap={0}>
+            {buildRows}
+          </Box>
+        ) : (
+          fixArea
+        )}
+        {skippedCard}
+        {tracking}
+        {savedLine}
+        {engineerLines}
+        {flagLines}
+        {setupRow}
+        {policeRow}
+      </Box>
+    )
+  })
+}
+
+/** A goal number drawn large: the desktop draws text at one size, so the number is an SVG that follows the theme. */
+const bigWidth = (text: string) => Math.max(24, Math.ceil(text.length * 17.5) + 4)
+const bigSvg = (text: string) => {
+  const safe = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${bigWidth(text)}" height="36" viewBox="0 0 ${bigWidth(text)} 36"><style>text{fill:#1F1E1D;font-family:'Geist Mono',ui-monospace,SFMono-Regular,Menlo,monospace;font-size:28px;font-weight:500;letter-spacing:-0.5px}@media (prefers-color-scheme:dark){text{fill:#ECEAE4}}</style><text x="0" y="29">${safe}</text></svg>`
+}
+
+/** The launch bar: one rounded track, the four groups side by side, to do left empty. */
+const launchSvg = (theLaunch: Launch) => {
+  let x = 0
+  const parts = GROUPS.map(group => {
+    const width = shareOf(theLaunch, group.id)
+    const part = width === 0 ? '' : `<rect x="${x}" width="${width}" height="10" fill="${group.color}"/>`
+    x += width
+    return part
+  }).join('')
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="10" viewBox="0 0 100 10" preserveAspectRatio="none"><clipPath id="r"><rect width="100" height="10" rx="5"/></clipPath><g clip-path="url(#r)"><rect width="100" height="10" fill="${MUTED}" fill-opacity="0.25"/>${parts}</g></svg>`
+}
