@@ -160,7 +160,7 @@ test('terminal: the goal number falls back to bold text', async ($, on) => {
   world(on, PROJECT)
   await start($)
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await shownAt(pane, 'star-0')).toBe('< 2 minTime to first valuep80 of new users')
+  expect(await shownAt(pane, 'star-0')).toBe('< 2 minTime to first value')
 })
 
 test('quiet: with nothing tapped there is no band, nothing rides, and nothing ever runs by itself', async ($, on) => {
@@ -199,11 +199,11 @@ test('L1: two north star goals side by side, number big; placeholders when the f
   await start($)
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(propsOf(await pane.find({ key: 'stars-row' })).flexDirection).toBe('row')
-  expect(await shownAt(pane, 'star-0')).toBe('Time to first valuep80 of new users')
-  expect(await shownAt(pane, 'star-1')).toBe('Task success rateall active users')
+  expect(await shownAt(pane, 'star-0')).toBe('Time to first value')
+  expect(await shownAt(pane, 'star-1')).toBe('Task success rate')
   // On a desktop the goal number is drawn large, as an SVG that names it.
-  const big = (await pane.findAll({ type: 'Svg' })).map(propsOf).filter(one => one.alt === '< 2 min' || one.alt === '90%')
-  expect(big.map(one => one.alt)).toEqual(['< 2 min', '90%'])
+  const big = (await pane.findAll({ type: 'Svg' })).map(propsOf).filter(one => /^(< 2 min|90%),/.test(String(one.alt)))
+  expect(big.map(one => one.alt)).toEqual(['< 2 min, Time to first value, p80 of new users', '90%, Task success rate, all active users'])
   expect(String(big[0]?.source)).toContain('font-size:28px')
   const stars = await shownAt(pane, 'stars')
   for (const reading of [' now', 'Behind', 'On track', 'this week']) expect(stars).not.toContain(reading)
@@ -418,7 +418,7 @@ test('goals: the strategy and objective sit above the north stars; the launch hi
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await shownAt(pane, 'goal-strategy')).toBe('StrategyWin the self-serve builder')
   expect(await shownAt(pane, 'goal-objective')).toBe('ObjectiveMake the first real call easy')
-  expect(await shownAt(pane, 'star-0')).toBe('Time to first valuep80 of new users')
+  expect(await shownAt(pane, 'star-0')).toBe('Time to first value')
   expect(await pane.find({ key: 'launch' })).toBeUndefined()
   await dump('desk-goals', pane)
 })

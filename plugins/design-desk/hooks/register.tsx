@@ -624,17 +624,17 @@ export const register: Register = on => {
         {goalLine('goal-objective', 'Objective', theGoals.objective, true)}
         <Box key="stars-row" flexDirection="row" gap={1}>
           {shown.map((one, i) => (
-            <Box key={`star-${i}`} flexDirection="column" flexGrow={1} borderStyle="round" borderColor={MUTED} paddingX={1}>
-              {Svg === undefined ? <Text bold>{one.big}</Text> : <Svg source={bigSvg(one.big)} alt={one.big} width={bigWidth(one.big)} height={36} />}
-              <Text dimColor={!hasStars}>{one.goal}</Text>
-              {hasStars && <Text dimColor>{one.scope}</Text>}
+            <Box key={`star-${i}`} flexDirection="column" width="50%" flexShrink={1} backgroundColor={CARD} paddingX={1} paddingY={1}>
+              {Svg === undefined ? <Text bold>{one.big}</Text> : <Svg source={bigSvg(one.big)} alt={hasStars ? `${one.big}, ${one.goal}, ${one.scope}` : 'Not set yet'} width={bigWidth(one.big)} height={36} />}
+              <Text dimColor={!hasStars} wrap="truncate-end">
+                {one.goal}
+              </Text>
             </Box>
           ))}
         </Box>
         {hasStars ? (
-          <Box key="stars-foot" flexDirection="row" justifyContent="space-between" alignItems="center">
-            <Text dimColor>Every build aims at these</Text>
-            <Button key="numbers" label={isQueued('numbers') ? 'Check current numbers ✓' : 'Check current numbers'} dimColor={!isQueued('numbers')} onPress={() => void addBlock($, numbersBlock(theStars))} />
+          <Box key="stars-foot" flexDirection="row" justifyContent="flex-end" alignItems="center">
+            <Button key="numbers" label={isQueued('numbers') ? 'Check current numbers ✓' : 'Check current numbers'} plain dimColor={!isQueued('numbers')} onPress={() => void addBlock($, numbersBlock(theStars))} />
           </Box>
         ) : (
           <Text key="stars-hint" dimColor>
