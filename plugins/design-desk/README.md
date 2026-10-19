@@ -37,7 +37,6 @@ One switch under Build and Fix, Off by default.
 
 **Housekeeping flags**, quiet lines only: history past 150k tokens, a memory index past 5 KB, worktrees untouched for two weeks.
 
-**New version setup:** Set up adds five tagged steps (S1 to S5): ask which shared branch is the base, never guess; take it once into a work branch and a final branch; name the review and final links; update the allowed folders; update scripts that name the old base. Then the first push.
 
 ## Tags and the cross-check
 
