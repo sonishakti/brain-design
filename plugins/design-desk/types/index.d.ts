@@ -32,6 +32,8 @@ declare module 'claude-code' {
       mode: Mode
       queue: Queued[]
       stars: NorthStar[]
+      /** The strategy and the objective the north stars serve, from work/northstars.md. */
+      goals: { strategy: string; objective: string }
       launch: Launch | null
       features: string[]
       /** The Build step open in the pane. */

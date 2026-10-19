@@ -179,17 +179,17 @@ test('quiet: with nothing tapped there is no band, nothing rides, and nothing ev
   expect(runs.map(one => (one as { argv: string[] }).argv.join(' ')).every(cmd => cmd === 'git worktree list --porcelain')).toBe(true)
 })
 
-test('off: one switch for the whole desk; nothing rides', async ($, on) => {
-  const { sent, store } = world(on, PROJECT)
+test('off: a desk stored off adds nothing and offers one Turn on; the on desk has no off switch', async ($, on) => {
+  const { sent, store } = world(on, PROJECT, { 'v4.isOn': false })
   await start($)
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await pane.press({ key: 'numbers' })
-  await pane.press({ key: 'desk-switch' })
-  expect(store['v4.isOn']).toBe(false)
-  expect(await shownIn(pane)).toContain('Desk off · nothing is added to your prompts')
-  expect(await shownIn(pane)).not.toContain('NORTH STARS')
+  expect(await shownIn(pane)).toBe('The desk is off · nothing is added to your promptsTurn on')
   await send($, 'Hello')
   expect(contextOf(sent, 0)).toBe('')
+  await pane.press({ key: 'desk-switch' })
+  expect(store['v4.isOn']).toBe(true)
+  expect(await shownIn(pane)).toContain('NORTH STARS')
+  expect(await pane.find({ key: 'desk-switch' })).toBeUndefined()
 })
 
 // ---------------------------------------------------------------- L1 and L2
@@ -215,9 +215,9 @@ test('L1: a fresh project shows template placeholders and opens Build on the nor
   await start($)
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await shownAt(pane, 'star-0')).toBe('Not set yet')
-  expect(await shownIn(pane)).toContain('Set them in step 1')
+  expect(await shownIn(pane)).toContain('Set them in Build, step 1')
   expect(await pane.find({ key: 'numbers' })).toBeUndefined()
-  expect(await shownAt(pane, 'launch')).toBe('Launchnot set up')
+  expect(await pane.find({ key: 'launch' })).toBeUndefined()
   expect(await pane.find({ key: 'check-B1.1' })).toBeDefined()
   await dump('desk-fresh', pane)
 })
@@ -281,7 +281,7 @@ test('build: an item off by default stays out until ticked', async ($, on) => {
   await pane.press({ key: 'check-B3.4' })
   await pane.press({ key: 'queue-plan' })
   await send($, 'Go')
-  expect(contextOf(sent, 0)).toContain('- [B3.4] Plan fixed phases with dates instead')
+  expect(contextOf(sent, 0)).toContain('- [B3.4] Plan fixed phases with dates')
 })
 
 // ---------------------------------------------------------------- the cross-check
@@ -392,7 +392,7 @@ test('build: UX lists everything the live screen has, and UI carries every item 
   expect(block).toContain('16 in all')
 })
 
-test('build: the north stars carry a guardrail, and the plan a time budget and kill criteria', async ($, on) => {
+test('build: the north stars carry a guardrail; the plan starts now, with no sprints, and its stop rule is off until ticked', async ($, on) => {
   const { sent } = world(on)
   await start($)
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -402,7 +402,25 @@ test('build: the north stars carry a guardrail, and the plan a time budget and k
   await send($, 'Go')
   const block = contextOf(sent, 0)
   expect(block).toContain('- [B1.6] Name one guardrail metric that must not get worse')
-  expect(block).toContain('- [B3.6] Set a time budget and kill criteria: stop if X by date Y')
+  expect(block).toContain('Write work/northstars.md as `Strategy: <one line>`, `Objective: <one line>`, then one line per north star')
+  expect(block).toContain('- [B3.3] Order the stories, smallest useful one first, and start it now')
+  expect(block).not.toContain('two-week')
+  expect(block).not.toContain('[B3.6]')
+  await pane.press({ key: 'check-B3.6' })
+  await pane.press({ key: 'queue-plan' })
+  await send($, 'Go on')
+  expect(contextOf(sent, 1)).toContain('- [B3.6] Set a stop rule to test later in PostHog: stop if X by date Y')
+})
+
+test('goals: the strategy and objective sit above the north stars; the launch hides when there is none', async ($, on) => {
+  world(on, { 'work/northstars.md': ['# North stars', 'Strategy: Win the self-serve builder', '**Objective:** Make the first real call easy', STARS_MD].join('\n') })
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await shownAt(pane, 'goal-strategy')).toBe('StrategyWin the self-serve builder')
+  expect(await shownAt(pane, 'goal-objective')).toBe('ObjectiveMake the first real call easy')
+  expect(await shownAt(pane, 'star-0')).toBe('Time to first valuep80 of new users')
+  expect(await pane.find({ key: 'launch' })).toBeUndefined()
+  await dump('desk-goals', pane)
 })
 
 test('fix: target sizes, long strings, dark patterns and personal data are four more checks', async ($, on) => {
@@ -469,7 +487,8 @@ test('switch: off by default with its line; on says what it runs; the rules file
   const { store } = world(on, { ...PROJECT, 'CLAUDE.md': RULES_MD })
   await start($)
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await shownAt(pane, 'phase')).toBe('Ready for engineersDetailsOff')
+  expect(await shownAt(pane, 'phase')).toBe('Off: design only. Skips merge, typecheck and tests.Show steps')
+  expect(await shownAt(pane, 'handoff-head')).toBe('READY FOR ENGINEERSOff')
   await pane.press({ key: 'phase-more' })
   const phase = await shownAt(pane, 'phase')
   expect(phase).toContain('Off: design only. Skips merge, typecheck and tests.')

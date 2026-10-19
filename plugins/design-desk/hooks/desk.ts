@@ -49,7 +49,7 @@ export const STEPS: Step[] = [
       item('B1.2', 'Pick at most two north stars a team can move every week'),
       item('B1.3', 'Give each a goal number and its scope, never a date'),
       item('B1.4', 'Research the closest competitors and benchmarks first', false),
-      item('B1.5', 'Write them to work/northstars.md as `- <goal> · <name> · <scope>`'),
+      item('B1.5', 'Save the strategy, objective and north stars to work/northstars.md'),
       item('B1.6', 'Name one guardrail metric that must not get worse'),
     ],
   },
@@ -74,10 +74,10 @@ export const STEPS: Step[] = [
     items: [
       item('B3.1', 'Write one user story per in-scope item, tied to a north star'),
       item('B3.2', 'Write "Done when" lines a person can check'),
-      item('B3.3', 'Plan in two-week cycles with one goal each'),
-      item('B3.4', 'Plan fixed phases with dates instead', false),
+      item('B3.3', 'Order the stories, smallest useful one first, and start it now'),
+      item('B3.4', 'Plan fixed phases with dates', false),
       item('B3.5', 'Give each task one owner, a priority and a release'),
-      item('B3.6', 'Set a time budget and kill criteria: stop if X by date Y'),
+      item('B3.6', 'Set a stop rule to test later in PostHog: stop if X by date Y', false),
     ],
   },
   {
@@ -90,7 +90,7 @@ export const STEPS: Step[] = [
       item('B4.2', 'Research how at least four competitors solve the job'),
       item('B4.3', 'List everything the live or previous screen has: every filter, menu item, option, column, action and state'),
       item('B4.4', 'Map every path: happy, rainy, empty and error, each with a way back and a way out'),
-      item('B4.5', 'Reuse the pattern the product already has for each job, never a second way'),
+      item('B4.5', 'Start from the component library\'s own patterns; try a new pattern or interaction where it serves the job better, and say why'),
       item('B4.6', 'Cover first run and permission denied, such as microphone access'),
       item('B4.7', 'Check for dark patterns: hidden costs, forced renewals, shaming opt-outs, pre-ticked consent'),
     ],
@@ -154,13 +154,20 @@ export const FIX_ITEMS: FixItem[] = [
 /** Whether an item is ticked: the designer's choice, else its default. */
 export const isTicked = (one: Item, checked: Record<string, boolean>) => checked[one.tag] ?? one.isOn
 
+/** How work/northstars.md is written, so the desk can read it back. */
+export const STARS_FORMAT = 'Write work/northstars.md as `Strategy: <one line>`, `Objective: <one line>`, then one line per north star: `- <goal> · <name> · <scope>`.'
+
 /** The block for one Build step: its ticked items, tagged, handed to its role. */
 export const buildBlock = (step: Step, checked: Record<string, boolean>, plugin: string): Queued => {
   const ticked = step.items.filter(one => isTicked(one, checked))
   return {
     key: `build|${step.id}`,
     title: `Build · ${step.name} (${step.tag})`,
-    lines: [`${step.name}, by the ${ownerLine(step.role, plugin)}:`, ...ticked.map(one => `- [${one.tag}] ${one.text}`)],
+    lines: [
+      `${step.name}, by the ${ownerLine(step.role, plugin)}:`,
+      ...ticked.map(one => `- [${one.tag}] ${one.text}`),
+      ...(step.id === 'stars' && ticked.some(one => one.tag === 'B1.5') ? [STARS_FORMAT] : []),
+    ],
     tags: ticked.map(one => ({ tag: one.tag, text: one.text })),
   }
 }
@@ -331,6 +338,12 @@ const bullets = (text: string) =>
     .filter(line => line !== '')
 
 /** work/northstars.md: `- < 2 min · Time to first value · p80 of new users`, two at most. */
+/** The strategy and the objective above the north stars: `Strategy: ...` and `Objective: ...` lines. */
+export const parseGoals = (text: string): { strategy: string; objective: string } => {
+  const line = (name: string) => new RegExp(`^\\s*(?:[-*]\\s*)?\\**${name}\\**\\s*:\\s*\\**\\s*(.+?)\\s*$`, 'im').exec(text)?.[1] ?? ''
+  return { strategy: line('Strategy'), objective: line('Objective') }
+}
+
 export const parseNorthStars = (text: string): NorthStar[] =>
   bullets(text)
     .map(line => line.split(/\s+·\s+/).map(part => part.trim()))

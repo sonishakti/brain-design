@@ -41,6 +41,7 @@ import {
   launchOf,
   nextRelease,
   numbersBlock,
+  parseGoals,
   parseNorthStars,
   policeBlock,
   promptOf,
@@ -73,6 +74,7 @@ const isOn = atom({ plugin: 'design-desk', key: 'isOn' } as const, true)
 const mode = atom({ plugin: 'design-desk', key: 'mode' } as const, 'build' as Mode)
 const queue = atom({ plugin: 'design-desk', key: 'queue' } as const, [] as Queued[])
 const stars = atom({ plugin: 'design-desk', key: 'stars' } as const, [] as NorthStar[])
+const goals = atom({ plugin: 'design-desk', key: 'goals' } as const, { strategy: '', objective: '' })
 const launch = atom({ plugin: 'design-desk', key: 'launch' } as const, null as Launch | null)
 const features = atom({ plugin: 'design-desk', key: 'features' } as const, [] as string[])
 const step = atom({ plugin: 'design-desk', key: 'step' } as const, '')
@@ -269,8 +271,11 @@ const loadFlags = async ($: EngineInterface) => {
 /** Reads the work/ files again: the north stars, the next release and every task stage. */
 const loadProject = async ($: EngineInterface) => {
   const at = (file: string) => `${session.project}/${file}`
-  const readStars = parseNorthStars(await readText($, at(FILES.stars)))
+  const starsText = await readText($, at(FILES.stars))
+  const readStars = parseNorthStars(starsText)
   await update($, stars, () => readStars)
+  const readGoals = parseGoals(starsText)
+  await update($, goals, () => readGoals)
   const today = new Date(await $.clock.now()).toISOString().slice(0, 10)
   const release = nextRelease(await readText($, at(FILES.registry)), today)
   const allStages: string[] = []
@@ -534,12 +539,8 @@ export const register: Register = on => {
     )
     const lib = await read($, library)
     const scores = await read($, followed)
-    const onSwitch = (
-      <Box key="desk-toggle" flexDirection="row" gap={1} alignItems="center">
-        <Text dimColor>Desk</Text>
-        <Button key="desk-switch" label={isDeskOn ? 'On' : 'Off'} dimColor={!isDeskOn} onPress={() => void setOn($, !isDeskOn)} />
-      </Box>
-    )
+    const theGoals = await read($, goals)
+    const onSwitch = <Button key="desk-switch" label="Turn on" onPress={() => void setOn($, true)} />
     /** A hairline between sections: an SVG rule on a graphical surface, a dim line of box-drawing on the terminal. */
     const sep = (key: string) =>
       Svg === undefined ? (
@@ -556,7 +557,7 @@ export const register: Register = on => {
       return (
         <Box key="desk" flexDirection="column" gap={1}>
           <Box key="off-row" flexDirection="row" justifyContent="space-between" alignItems="center">
-            <Text dimColor>Desk off · nothing is added to your prompts</Text>
+            <Text dimColor>The desk is off · nothing is added to your prompts</Text>
             {onSwitch}
           </Box>
         </Box>
@@ -567,15 +568,33 @@ export const register: Register = on => {
     const flip = (key: string) => update($, opened, now => ({ ...now, [key]: !now[key] }))
     const more = (key: string, open: boolean) => <Button key={key} label={open ? 'Hide' : 'Details'} plain dimColor onPress={() => void flip(key)} />
 
+    /** One section: a round border, an eyebrow header, then its body. */
+    const section = (key: string, title: string, body: unknown, right?: unknown) => (
+      <Box key={key} flexDirection="column" gap={1} borderStyle="round" borderColor={MUTED} paddingX={1}>
+        <Box key={`${key}-head`} flexDirection="row" justifyContent="space-between" alignItems="center">
+          {label(`${key}-title`, title)}
+          {right ?? null}
+        </Box>
+        {body as never}
+      </Box>
+    )
+    const goalLine = (key: string, name: string, text: string, isStrong: boolean) =>
+      text === '' ? null : (
+        <Box key={key} flexDirection="row" gap={1}>
+          <Text dimColor>{name}</Text>
+          <Text bold={isStrong} dimColor={!isStrong}>
+            {text}
+          </Text>
+        </Box>
+      )
+
     // ---- North stars: two goals side by side, number big. Empty until step 1 sets them.
     const hasStars = theStars.length > 0
     const shown = hasStars ? theStars : PLACEHOLDER_STARS
     const northStars = (
       <Box key="stars" flexDirection="column" gap={1}>
-        <Box key="stars-head" flexDirection="row" justifyContent="space-between" alignItems="center">
-          {label('stars-label', 'NORTH STARS')}
-          {onSwitch}
-        </Box>
+        {goalLine('goal-strategy', 'Strategy', theGoals.strategy, false)}
+        {goalLine('goal-objective', 'Objective', theGoals.objective, true)}
         <Box key="stars-row" flexDirection="row" gap={1}>
           {shown.map((one, i) => (
             <Box key={`star-${i}`} flexDirection="column" flexGrow={1} borderStyle="round" borderColor={MUTED} paddingX={1}>
@@ -586,12 +605,13 @@ export const register: Register = on => {
           ))}
         </Box>
         {hasStars ? (
-          <Box key="stars-foot" flexDirection="row" justifyContent="flex-end">
+          <Box key="stars-foot" flexDirection="row" justifyContent="space-between" alignItems="center">
+            <Text dimColor>Every build aims at these</Text>
             <Button key="numbers" label={isQueued('numbers') ? 'Check current numbers ✓' : 'Check current numbers'} dimColor={!isQueued('numbers')} onPress={() => void addBlock($, numbersBlock(theStars))} />
           </Box>
         ) : (
           <Text key="stars-hint" dimColor>
-            Set them in step 1
+            Set them in Build, step 1
           </Text>
         )}
       </Box>
@@ -599,12 +619,7 @@ export const register: Register = on => {
 
     // ---- Launch: the next release and how its tasks stand. One quiet line until the work files exist.
     const launchBar =
-      theLaunch === null ? (
-        <Box key="launch" flexDirection="row" gap={1}>
-          <Text bold>Launch</Text>
-          <Text dimColor>not set up</Text>
-        </Box>
-      ) : (
+      theLaunch === null ? null : (
         <Box key="launch" flexDirection="column" gap={0}>
           <Text bold>{`Launch ${theLaunch.date === '' ? '--' : theLaunch.date}`}</Text>
           {Svg !== undefined && (
@@ -629,10 +644,12 @@ export const register: Register = on => {
     // ---- Build or Fix.
     const isBuild = theMode === 'build'
     const modeRow = (
-      <Box key="mode" flexDirection="row" gap={1} alignItems="center">
-        <Button key="mode-build" label={isBuild ? 'Build ●' : 'Build'} dimColor={!isBuild} onPress={() => void setMode($, 'build')} />
-        <Button key="mode-fix" label={isBuild ? 'Fix' : 'Fix ●'} dimColor={isBuild} onPress={() => void setMode($, 'fix')} />
-        <Text dimColor>{isBuild ? 'Make something new' : "Check what's there"}</Text>
+      <Box key="mode" flexDirection="column" gap={0}>
+        <Box key="mode-tabs" flexDirection="row" gap={1} alignItems="center">
+          <Button key="mode-build" label="Build" {...(isBuild ? {} : { plain: true as const, dimColor: true })} onPress={() => void setMode($, 'build')} />
+          <Button key="mode-fix" label="Fix" {...(isBuild ? { plain: true as const, dimColor: true } : {})} onPress={() => void setMode($, 'fix')} />
+          <Text dimColor>{isBuild ? 'Make something new' : "Check what's there"}</Text>
+        </Box>
       </Box>
     )
 
@@ -666,14 +683,10 @@ export const register: Register = on => {
     const phaseOpen = isOpen['phase-more'] === true
     const switchRow = (
       <Box key="phase" flexDirection="column" gap={0}>
-        <Box key="phase-row" flexDirection="row" justifyContent="space-between" alignItems="center">
-          <Box key="phase-name" flexDirection="row" gap={1} alignItems="center">
-            <Text bold>Ready for engineers</Text>
-            {more('phase-more', phaseOpen)}
-          </Box>
-          <Button key="phase-switch" label={isHandoff ? 'On' : 'Off'} dimColor={!isHandoff} onPress={() => void setHandoff($, !isHandoff)} />
+        <Text dimColor>{isHandoff ? SWITCH_LINE.on : SWITCH_LINE.off}</Text>
+        <Box key="phase-steps-head" flexDirection="row">
+          <Button key="phase-more" label={phaseOpen ? 'Hide steps' : 'Show steps'} plain dimColor onPress={() => void flip('phase-more')} />
         </Box>
-        {phaseOpen && <Text dimColor>{isHandoff ? SWITCH_LINE.on : SWITCH_LINE.off}</Text>}
         {phaseOpen &&
           (rules.source === '' ? (
             <Text dimColor>{'Add "Design phase" and "Hand-off" lists to the rules file'}</Text>
@@ -830,7 +843,7 @@ export const register: Register = on => {
       )
     const setupRow = (
       <Box key="setup" flexDirection="row" justifyContent="space-between" alignItems="center">
-        <Text dimColor>New version?</Text>
+        <Text dimColor>New version · its branches and links</Text>
         <Button key="setup-queue" label={isQueued('setup') ? 'Set up ✓' : 'Set up'} dimColor={!isQueued('setup')} onPress={() => void addBlock($, setupBlock())} />
       </Box>
     )
@@ -847,37 +860,26 @@ export const register: Register = on => {
     const status = [tracking, ...engineerLines, ...flagLines].filter(one => one !== null)
     return (
       <Box key="desk" flexDirection="column" gap={1}>
-        {northStars}
-        {sep('sep-stars')}
-        {launchBar}
-        {sep('sep-launch')}
-        <Box key="work" flexDirection="column" gap={1}>
-          {modeRow}
-          {followedRow}
-          {switchRow}
-        </Box>
-        {sep('sep-work')}
-        <Box key="list" flexDirection="column" gap={1}>
-          {isBuild ? (
+        {section('goals', 'NORTH STARS', [northStars, launchBar === null ? null : sep('sep-launch'), launchBar])}
+        {section('work', 'BUILD OR FIX', [
+          modeRow,
+          sep('sep-tabs'),
+          followedRow,
+          <Text key="pick" bold>
+            Select from checklist
+          </Text>,
+          isBuild ? (
             <Box key="build" flexDirection="column" gap={0}>
               {buildRows}
             </Box>
           ) : (
             fixArea
-          )}
-          {skippedCard}
-        </Box>
-        {status.length > 0 && sep('sep-status')}
-        {status.length > 0 && (
-          <Box key="status" flexDirection="column" gap={1}>
-            {status}
-          </Box>
-        )}
-        {sep('sep-tools')}
-        <Box key="tools" flexDirection="column" gap={1}>
-          {setupRow}
-          {policeRow}
-        </Box>
+          ),
+          skippedCard,
+          sep('sep-police'),
+          policeRow,
+        ])}
+        {section('handoff', 'READY FOR ENGINEERS', [switchRow, ...(status.length > 0 ? [sep('sep-status'), ...status] : []), sep('sep-setup'), setupRow], <Button key="phase-switch" label={isHandoff ? 'On' : 'Off'} dimColor={!isHandoff} onPress={() => void setHandoff($, !isHandoff)} />)}
       </Box>
     )
   })

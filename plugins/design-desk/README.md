@@ -1,10 +1,10 @@
-# Design desk 3.7
+# Design desk 3.8
 
 A quiet desk. It adds nothing to a prompt until you tap. Each tap shows above the prompt box with a × to remove it, rides on your next prompt once, or goes alone with Send now. The Desk On button, top right, switches the whole desk off.
 
 ## What it shows, top to bottom
 
-One look first, detail on tap. Steps are numbered 1 to 6 and only the next one is open. Fix checks sit in three groups (Flows and words, Visual, Quality) that open on tap. Ready for engineers and the last round each show one line, with the rest behind Details. Scores appear after the agent's first report. Tags such as B2.4 and F3 go to the agent but are never shown to you.
+Three bordered sections: North stars (strategy, objective and the two north stars, then the launch when there is one), Build or Fix (two tabs, Select from checklist, the police), and Ready for engineers (the toggle in its header, the last round, new version set-up). One look first, detail on tap. Steps are numbered 1 to 6 and only the next one is open. Fix checks sit in three groups (Flows and words, Visual, Quality) that open on tap. Ready for engineers and the last round each show one line, with the rest behind Details. Scores appear after the agent's first report. Tags such as B2.4 and F3 go to the agent but are never shown to you.
 
 | Part | Reads | You can |
 |---|---|---|
@@ -70,7 +70,9 @@ System is measured against the project's own library, never a generic one. The d
 ## The files it reads
 
 ```md
-<!-- work/northstars.md: two at most -->
+<!-- work/northstars.md: a strategy, an objective, two north stars at most -->
+Strategy: Win the self-serve builder
+Objective: Make the first real call easy
 - < 2 min · Time to first value · p80 of new users
 - 90% · Task success rate · all active users
 ```
