@@ -603,9 +603,9 @@ export const register: Register = on => {
     const flip = (key: string) => update($, opened, now => ({ ...now, [key]: !now[key] }))
     const more = (key: string, open: boolean) => <Button key={key} label={open ? 'Hide' : 'Details'} plain dimColor onPress={() => void flip(key)} />
 
-    /** One card: a soft fill that reads in both themes, an eyebrow header, then its body. */
+    /** One card: a soft fill that reads in both themes, rounded by a border in the fill's own colour, an eyebrow header, then its body. */
     const section = (key: string, title: string, body: unknown, right?: unknown) => (
-      <Box key={key} flexDirection="column" gap={1} backgroundColor={CARD} paddingX={1} paddingY={1}>
+      <Box key={key} flexDirection="column" gap={1} backgroundColor={CARD} borderStyle="round" borderColor={CARD} paddingX={1} paddingY={1}>
         <Box key={`${key}-head`} flexDirection="row" justifyContent="space-between" alignItems="center">
           <Box key={`${key}-name`} flexDirection="row" gap={1} alignItems="center">
             {Svg !== undefined && ICONS[key] !== undefined && <Svg source={iconSvg(ICONS[key] ?? '')} alt={`${title.charAt(0)}${title.slice(1).toLowerCase()} icon`} width={16} height={16} />}
@@ -635,7 +635,7 @@ export const register: Register = on => {
         {goalLine('goal-objective', 'Objective', theGoals.objective, true)}
         <Box key="stars-row" flexDirection="row" gap={1}>
           {shown.map((one, i) => (
-            <Box key={`star-${i}`} flexDirection="column" width="50%" flexShrink={1} backgroundColor={CARD} paddingX={1} paddingY={1}>
+            <Box key={`star-${i}`} flexDirection="column" width="50%" flexShrink={1} backgroundColor={CARD} borderStyle="round" borderColor={CARD} paddingX={1} paddingY={1}>
               {Svg === undefined ? <Text bold>{one.big}</Text> : <Svg source={bigSvg(one.big)} alt={hasStars ? `${one.big}, ${one.goal}, ${one.scope}` : 'Not set yet'} width={bigWidth(one.big)} height={36} />}
               <Text dimColor={!hasStars} wrap="truncate-end">
                 {one.goal}
