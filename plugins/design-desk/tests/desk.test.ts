@@ -771,3 +771,14 @@ test('steps: after the agent reports a step done it shows Done with a tick, and 
   expect(await pane.find({ key: 'step-body-scope' })).toBeUndefined()
   await dump('desk-steps', pane)
 })
+
+test('drawings: every SVG carries a description, since the app skips one without', async ($, on) => {
+  world(on, { ...PROJECT, 'components.json': '{}' }, { 'v4.followed': { build: { checklist: 50, system: 80 }, fix: { checklist: null, system: null } } })
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const svgs = (await pane.findAll({ type: 'Svg' })).map(propsOf)
+  expect(svgs.length).toBeGreaterThan(10)
+  expect(svgs.filter(one => typeof one.alt !== 'string' || one.alt.trim() === '')).toEqual([])
+  expect(svgs.some(one => one.alt === 'North stars icon')).toBe(true)
+  expect(svgs.some(one => one.alt === 'Divider')).toBe(true)
+})

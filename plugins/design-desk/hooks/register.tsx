@@ -584,7 +584,7 @@ export const register: Register = on => {
         </Text>
       ) : (
         <Box key={key} flexDirection="column">
-          <Svg source={RULE_SVG} alt="" height={1} />
+          <Svg source={RULE_SVG} alt="Divider" height={1} />
         </Box>
       )
 
@@ -608,7 +608,7 @@ export const register: Register = on => {
       <Box key={key} flexDirection="column" gap={1} backgroundColor={CARD} paddingX={1} paddingY={1}>
         <Box key={`${key}-head`} flexDirection="row" justifyContent="space-between" alignItems="center">
           <Box key={`${key}-name`} flexDirection="row" gap={1} alignItems="center">
-            {Svg !== undefined && ICONS[key] !== undefined && <Svg source={iconSvg(ICONS[key] ?? '')} alt="" width={16} height={16} />}
+            {Svg !== undefined && ICONS[key] !== undefined && <Svg source={iconSvg(ICONS[key] ?? '')} alt={`${title.charAt(0)}${title.slice(1).toLowerCase()} icon`} width={16} height={16} />}
             {label(`${key}-title`, title)}
           </Box>
           {right ?? null}
@@ -702,7 +702,9 @@ export const register: Register = on => {
         <Box key="followed" flexDirection="row" gap={2} alignItems="center">
           {pairs.map(([name, pct]) => (
             <Box key={`followed-${name}`} flexDirection="row" gap={1} alignItems="center" flexGrow={1}>
-              <Text>{name}</Text>
+              <Box key={`followed-name-${name}`} flexShrink={0}>
+                <Text wrap="truncate-end">{name}</Text>
+              </Box>
               {Svg !== undefined && (
                 <Box key={`followed-bar-${name}`} flexGrow={1} flexDirection="column">
                   <Svg source={pctSvg(pct)} alt={pct === null ? `${name}: not measured yet` : `${name} ${pct}%`} height={4} />
