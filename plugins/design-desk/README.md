@@ -1,10 +1,10 @@
-# Design desk 3.8
+# Design desk 3.9
 
-A quiet desk. It adds nothing to a prompt until you tap. Each tap shows above the prompt box with a × to remove it, rides on your next prompt once, or goes alone with Send now. The Desk On button, top right, switches the whole desk off.
+A quiet desk. It adds nothing to a prompt until you tap. What you add sits in your message box as one tag, such as `[Desk: Scope, Fix · This build]`: type your own words after it (a link, a question) and press Enter once. The agent gets your words, with the full checklist beside them. Each tap shows above the prompt box with a × to remove it, rides on your next prompt once, or goes alone with Send now. The Desk On button, top right, switches the whole desk off.
 
 ## What it shows, top to bottom
 
-Three bordered sections: North stars (strategy, objective and the two north stars, then the launch when there is one), Build or Fix (two tabs, Select from checklist, the police), and Ready for engineers (the toggle in its header, the last round, new version set-up). One look first, detail on tap. Steps are numbered 1 to 6 and only the next one is open. Fix checks sit in three groups (Flows and words, Visual, Quality) that open on tap. Ready for engineers and the last round each show one line, with the rest behind Details. Scores appear after the agent's first report. Tags such as B2.4 and F3 go to the agent but are never shown to you.
+Four filled cards: North stars, Build or Fix, Police, Ready for engineers. North stars (strategy, objective and the two north stars, then the launch when there is one), Build or Fix (two tabs, Select from checklist, the police), and Ready for engineers (the toggle in its header, the last round, new version set-up). One look first, detail on tap. Steps are numbered 1 to 6 and only the next one is open. Fix checks sit in three groups (Flows and words, Visual, Quality) that open on tap. Ready for engineers and the last round each show one line, with the rest behind Details. Scores appear after the agent's first report. Tags such as B2.4 and F3 go to the agent but are never shown to you.
 
 | Part | Reads | You can |
 |---|---|---|

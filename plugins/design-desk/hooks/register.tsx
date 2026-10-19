@@ -18,6 +18,9 @@ import {
   NO_FOLLOWED,
   followedOf,
   libraryOf,
+  markerOf,
+  ownWords,
+  withoutMarker,
   PLACEHOLDER_STARS,
   ROLES,
   STEPS,
@@ -102,6 +105,8 @@ const CRAB = 36
 
 const CLAY = '#D97757'
 const MUTED = '#8A8F98'
+/** The cards' fill: the muted grey at low alpha, so it sits on light and dark alike. */
+const CARD = 'rgba(138,143,152,0.10)'
 /** The launch bar's four groups, in the order drawn, each with its hue. */
 const GROUPS = [
   { id: 'done', name: 'Done', color: '#16A34A' },
@@ -146,9 +151,29 @@ const setHandoff = async ($: EngineInterface, value: boolean) => {
   await keep($, STORE.handoff, value)
 }
 
-const storeQueue = async ($: EngineInterface, next: Queued[]) => {
+const storeQueue = async ($: EngineInterface, next: Queued[], isSending = false) => {
   await update($, queue, () => next)
   await keep($, STORE.queue, next)
+  if (!isSending) await showInBox($, next)
+}
+
+/**
+ * The waiting blocks sit in the message box as one short tag at its start, so the designer types their own
+ * words after it and sends once. What they typed stays; the tag is only a marker, the band above stays the list.
+ */
+const showInBox = async ($: EngineInterface, list: Queued[]) => {
+  try {
+    const draft = withoutMarker((await $.prompt.read()).text)
+    const marker = markerOf(list)
+    if (marker === '' && draft === (await $.prompt.read()).text) return
+    await $.prompt.fill({
+      text: `${marker}${draft}`,
+      mode: 'replace',
+      ...(marker === '' ? {} : { decorations: [{ start: 0, end: marker.length - 1, color: CLAY, bold: true }] }),
+    })
+  } catch {
+    // No message box here (a headless run): the band above still shows what rides.
+  }
 }
 
 const storeExpected = async ($: EngineInterface, next: Tagged[]) => {
@@ -308,14 +333,16 @@ const sendOut = async ($: EngineInterface, typed = '') => {
   session.round = phase === '' || phase === ASK_PHASE ? null : { phase: isHandoff ? 'handoff' : 'design', at: await $.clock.now(), peak: 0 }
   await storeExpected($, tagsOf(list))
   await update($, skipped, () => [])
-  await storeQueue($, [])
+  await storeQueue($, [], true)
   return text
 }
 
 /** Send now: the queued blocks go as a prompt of their own. */
 const sendNow = async ($: EngineInterface) => {
   const text = await sendOut($)
-  if (text !== undefined) await $.prompt.submit({ text, asUser: true })
+  if (text === undefined) return
+  await showInBox($, [])
+  await $.prompt.submit({ text, asUser: true })
 }
 
 /** A round ends: what it cost, read from the session's own usage, added to the idea under way. */
@@ -430,7 +457,7 @@ export const register: Register = on => {
     if (!FROM_THE_DESIGNER.has(e.origin.kind) || !(await read($, isOn))) return next(e)
     const text = await sendOut($, e.text)
     if (text === undefined) return next(e)
-    return next({ ...e, context: [...(e.context ?? []), text] })
+    return next({ ...e, text: ownWords(e.text), context: [...(e.context ?? []), text] })
   }).catch(($, e, next) => next(e))
 
   // The largest request of the round: how much history it carried.
@@ -489,8 +516,8 @@ export const register: Register = on => {
         ))}
         {list.length > 0 && (
           <Box key="band-actions" flexDirection="row" gap={1}>
-            <Text dimColor>{tagCount > 0 ? `Rides on your next prompt · ${tagCount} tags to report` : 'Rides on your next prompt'}</Text>
-            <Button key="send-now" label="Send now" variant={missed.length === 0 ? 'primary' : 'secondary'} onPress={() => void sendNow($)} />
+            <Text dimColor>{tagCount > 0 ? `In your message · add your own words and press Enter · ${tagCount} checks` : 'In your message · add your own words and press Enter'}</Text>
+            <Button key="send-now" label="Send as is" dimColor onPress={() => void sendNow($)} />
             <Button key="clear" label="Clear" dimColor onPress={() => void storeQueue($, [])} />
           </Box>
         )}
@@ -568,9 +595,9 @@ export const register: Register = on => {
     const flip = (key: string) => update($, opened, now => ({ ...now, [key]: !now[key] }))
     const more = (key: string, open: boolean) => <Button key={key} label={open ? 'Hide' : 'Details'} plain dimColor onPress={() => void flip(key)} />
 
-    /** One section: a round border, an eyebrow header, then its body. */
+    /** One card: a soft fill that reads in both themes, an eyebrow header, then its body. */
     const section = (key: string, title: string, body: unknown, right?: unknown) => (
-      <Box key={key} flexDirection="column" gap={1} borderStyle="round" borderColor={MUTED} paddingX={1}>
+      <Box key={key} flexDirection="column" gap={1} backgroundColor={CARD} paddingX={1} paddingY={1}>
         <Box key={`${key}-head`} flexDirection="row" justifyContent="space-between" alignItems="center">
           {label(`${key}-title`, title)}
           {right ?? null}
@@ -876,9 +903,8 @@ export const register: Register = on => {
             fixArea
           ),
           skippedCard,
-          sep('sep-police'),
-          policeRow,
         ])}
+        {section('police-card', 'POLICE', [policeRow])}
         {section('handoff', 'READY FOR ENGINEERS', [switchRow, ...(status.length > 0 ? [sep('sep-status'), ...status] : []), sep('sep-setup'), setupRow], <Button key="phase-switch" label={isHandoff ? 'On' : 'Off'} dimColor={!isHandoff} onPress={() => void setHandoff($, !isHandoff)} />)}
       </Box>
     )

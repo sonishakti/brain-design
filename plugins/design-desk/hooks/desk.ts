@@ -258,6 +258,24 @@ export const crossCheck = (expected: Tagged[], answer: string): Skipped[] =>
     return [{ tag: one.tag, text: one.text, reason: line === null ? 'not reported' : (line[2] ?? '').trim() || 'skipped, no reason given' }]
   })
 
+// ------------------------------------------------------------------ the tag in the message box
+
+/** The short name of a queued block, as the tag in the message box shows it. */
+export const shortName = (block: Queued) =>
+  block.key.startsWith('build|') ? block.title.replace(/^Build · /, '').replace(/\s*\(B\d+\)$/, '') : block.title
+
+/** The tag the message box carries while blocks wait: `[Desk: Scope, Fix · This build] `. Empty with none. */
+export const markerOf = (queue: Queued[]) => (queue.length === 0 ? '' : `[Desk: ${queue.map(shortName).join(', ')}] `)
+
+/** A message without the desk's tag at its start. */
+export const withoutMarker = (text: string) => text.replace(/^\s*\[Desk:[^\]\n]*\]\s*/, '')
+
+/** What the message says once the tag is taken off; a bare tag still sends, as a request to run the checks. */
+export const ownWords = (text: string) => {
+  const rest = withoutMarker(text)
+  return rest.trim() === '' && text.trim() !== '' ? 'Run the desk checks below.' : rest
+}
+
 // ------------------------------------------------------------------ followed: how much the agent did
 
 /** The tags that measure the design system: components, colour, type, spacing and drift. */

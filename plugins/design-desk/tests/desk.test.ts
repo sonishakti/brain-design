@@ -693,3 +693,55 @@ test('followed: scores survive a new session; a damaged stored score is dropped'
   await openGroups(pane)
   expect(await shownAt(pane, 'followed')).toBe('Checklist--Design system92%')
 })
+
+// ---------------------------------------------------------------- the tag in the message box
+
+/** A message box the desk can read and fill. */
+const withBox = (on: Parameters<typeof world>[0], text = '') => {
+  const box = { text }
+  on('prompt.read', () => ({ value: { text: box.text, cursor: box.text.length } }) as never)
+  on('prompt.fill', (_$, e) => {
+    box.text = e.mode === 'append' ? box.text + e.text : e.text
+    return { isFilled: true, text: box.text, cursor: box.text.length } as never
+  })
+  return box
+}
+
+test('box: added checks sit in the message as one tag; your own words go with them in one send', async ($, on) => {
+  const { sent } = world(on, PROJECT)
+  const box = withBox(on, 'Look at https://example.com/app and tell me what to fix first')
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'queue-scope' })
+  expect(box.text).toBe('[Desk: Scope] Look at https://example.com/app and tell me what to fix first')
+  await pane.press({ key: 'mode-fix' })
+  await openGroups(pane)
+  await pane.press({ key: 'check-F4' })
+  await pane.press({ key: 'queue-fix' })
+  expect(box.text).toBe('[Desk: Scope, Fix · This build] Look at https://example.com/app and tell me what to fix first')
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await shownIn(band)).toContain('In your message · add your own words and press Enter')
+  await dump('band-in-box', band)
+  // One send: the words without the tag, and the checklist beside them.
+  await send($, box.text)
+  expect(sent[0]?.text).toBe('Look at https://example.com/app and tell me what to fix first')
+  expect(contextOf(sent, 0)).toContain('- [B2.1] Read the task list in work/ and the API docs')
+  expect(contextOf(sent, 0)).toContain('- [F4] Buttons')
+})
+
+test('box: removing the last block takes the tag out and keeps the words; a bare tag still sends the checks', async ($, on) => {
+  const { sent } = world(on, PROJECT)
+  const box = withBox(on, 'My own words')
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'queue-scope' })
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await band.press({ key: 'remove-build|scope' })
+  expect(box.text).toBe('My own words')
+  box.text = ''
+  await pane.press({ key: 'queue-scope' })
+  expect(box.text).toBe('[Desk: Scope] ')
+  await send($, box.text)
+  expect(sent[0]?.text).toBe('Run the desk checks below.')
+  expect(contextOf(sent, 0)).toContain('[B2.1]')
+})
