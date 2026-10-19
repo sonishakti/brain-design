@@ -19,6 +19,7 @@ import {
   followedOf,
   libraryOf,
   markerOf,
+  stepsDoneAfter,
   ownWords,
   withoutMarker,
   PLACEHOLDER_STARS,
@@ -69,6 +70,7 @@ const STORE = {
   rounds: 'v4.rounds',
   idea: 'v4.idea',
   followed: 'v4.followed',
+  stepsDone: 'v4.stepsDone',
 } as const
 
 const BUILD_SCOPE = 'This build'
@@ -92,6 +94,7 @@ const rounds = atom({ plugin: 'design-desk', key: 'rounds' } as const, [] as Rou
 const idea = atom({ plugin: 'design-desk', key: 'idea' } as const, NEW_IDEA)
 const engineer = atom({ plugin: 'design-desk', key: 'needsEngineer' } as const, [] as string[])
 const flags = atom({ plugin: 'design-desk', key: 'flags' } as const, [] as string[])
+const stepsDone = atom({ plugin: 'design-desk', key: 'stepsDone' } as const, [] as string[])
 const followed = atom({ plugin: 'design-desk', key: 'followed' } as const, NO_FOLLOWED)
 const library = atom({ plugin: 'design-desk', key: 'library' } as const, '')
 /** Which details are open: the hand-off details, a Fix group, the round's details. Open for the session only. */
@@ -434,6 +437,8 @@ export const register: Register = on => {
     await update($, rounds, () => (Array.isArray(storedRounds) ? (storedRounds as Round[]).filter(one => one !== null && typeof one === 'object' && typeof one.tokens === 'number').slice(-40) : []))
     const storedIdea = await $.store.get(STORE.idea)
     await update($, idea, () => (storedIdea !== null && typeof storedIdea === 'object' && typeof (storedIdea as Idea).tokens === 'number' ? (storedIdea as Idea) : NEW_IDEA))
+    const storedDone = await $.store.get(STORE.stepsDone)
+    await update($, stepsDone, () => (Array.isArray(storedDone) ? STEPS.map(one => one.id).filter(id => storedDone.includes(id)) : []))
     const storedFollowed = await $.store.get(STORE.followed)
     await update($, followed, () => scoresFrom(storedFollowed))
     await update($, engineer, () => [])
@@ -481,6 +486,9 @@ export const register: Register = on => {
     const scores = followedOf(await read($, followed), waiting, missed, e.answer)
     await update($, followed, () => scores)
     await keep($, STORE.followed, scores)
+    const done = stepsDoneAfter(await read($, stepsDone), waiting, missed)
+    await update($, stepsDone, () => done)
+    await keep($, STORE.stepsDone, done)
     await storeExpected($, [])
     return answered
   })
@@ -780,7 +788,11 @@ export const register: Register = on => {
     const checks = (n: number) => `${n} ${n === 1 ? 'check' : 'checks'}`
 
     // ---- Build: six steps in order, one open at a time; the open one shows its checks and one filled action.
-    const openStep = chosenStep === '' ? (theStars.length === 0 ? 'stars' : 'scope') : chosenStep
+    const reported = await read($, stepsDone)
+    // Step 1 is done once the north stars exist, whoever wrote them.
+    const finished = theStars.length > 0 ? [...reported, 'stars'] : reported
+    const nextStep = STEPS.find(one => !finished.includes(one.id))?.id ?? ''
+    const openStep = chosenStep === '' ? nextStep : chosenStep
     const buildRows = STEPS.map(one => {
       const isOpenStep = openStep === one.id
       const block = buildBlock(one, ticks, session.plugin)
@@ -794,7 +806,17 @@ export const register: Register = on => {
               <Button key={`open-step-${one.id}`} label={`${one.tag.slice(1)}. ${one.name}`} plain onPress={() => void update($, step, () => (isOpenStep ? 'none' : one.id))} />
               <Text dimColor>{role?.name ?? ''}</Text>
             </Box>
-            {queued ? <Text color={CLAY}>Added</Text> : <Text dimColor>{checks(block.tags.length)}</Text>}
+            <Box key={`step-state-${one.id}`} flexDirection="row" gap={1} alignItems="center">
+              {queued ? <Text color={CLAY}>Added</Text> : <Text dimColor>{finished.includes(one.id) ? 'Done' : checks(block.tags.length)}</Text>}
+              {Svg !== undefined && (
+                <Svg
+                  source={stateSvg(finished.includes(one.id) ? 'done' : one.id === nextStep ? 'next' : 'todo')}
+                  alt={finished.includes(one.id) ? 'Done' : one.id === nextStep ? 'Next' : 'Not started'}
+                  width={16}
+                  height={16}
+                />
+              )}
+            </Box>
           </Box>
           {isOpenStep && (
             <Box key={`step-body-${one.id}`} flexDirection="column" gap={0} paddingLeft={4}>
@@ -933,6 +955,17 @@ const pctSvg = (pct: number | null) => {
 
 /** The hairline between sections. */
 const RULE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1" viewBox="0 0 100 1" preserveAspectRatio="none"><rect width="100" height="1" fill="${MUTED}" fill-opacity="0.55"/></svg>`
+
+/** A step's mark: a green tick when the agent reported it done, an ink ring for the next one, a faint ring otherwise. */
+const stateSvg = (state: 'done' | 'next' | 'todo') => {
+  const body =
+    state === 'done'
+      ? '<circle cx="8" cy="8" r="7" fill="#15803D"/><path d="M4.8 8.2l2.2 2.2 4.2-4.6" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'
+      : state === 'next'
+        ? '<circle class="ink" cx="8" cy="8" r="6.2" fill="none" stroke-width="1.8"/>'
+        : `<circle cx="8" cy="8" r="6.2" fill="none" stroke="${MUTED}" stroke-opacity="0.5" stroke-width="1.4"/>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><style>.ink{stroke:#1F1E1D}@media (prefers-color-scheme:dark){.ink{stroke:#ECEAE4}}</style>${body}</svg>`
+}
 
 /** The cards' header icons, as lucide draws them: a 24-unit stroke at 2. */
 const ICONS: Record<string, string> = {

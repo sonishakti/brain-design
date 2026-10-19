@@ -317,6 +317,25 @@ export const followedOf = (before: Followed, expected: Tagged[], missed: Skipped
   return next
 }
 
+// ------------------------------------------------------------------ which Build steps are done
+
+/**
+ * The Build steps done after one report: a step whose tags rode this round and all came back done joins
+ * the list; one with a tag skipped leaves it, to be done again. Steps that did not ride keep their state.
+ */
+export const stepsDoneAfter = (before: string[], expected: Tagged[], missed: Skipped[]): string[] => {
+  const lost = new Set(missed.map(one => one.tag))
+  const rode = new Set(expected.map(one => one.tag))
+  const done = new Set(before)
+  for (const step of STEPS) {
+    const mine = step.items.map(one => one.tag).filter(tag => rode.has(tag))
+    if (mine.length === 0) continue
+    if (mine.some(tag => lost.has(tag))) done.delete(step.id)
+    else done.add(step.id)
+  }
+  return STEPS.map(step => step.id).filter(id => done.has(id))
+}
+
 // ------------------------------------------------------------------ the project's own library
 
 /**

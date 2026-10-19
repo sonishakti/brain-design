@@ -61,6 +61,8 @@ declare module 'claude-code' {
       followed: Record<Mode, { checklist: number | null; system: number | null }>
       /** This project's own design system, in a few words, from its rules file or components.json. */
       library: string
+      /** The Build steps the agent reported fully done, in step order. */
+      stepsDone: string[]
       /** Which details are open in the pane, for this session only. */
       opened: Record<string, boolean>
     }

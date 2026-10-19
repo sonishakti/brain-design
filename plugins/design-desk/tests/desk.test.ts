@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On, PromptSubmitInput } from 'claude-code'
 import { dump } from './dump'
-import { NO_FOLLOWED, ROLES, crossCheck, followedOf, launchOf, libraryOf, nextRelease, parseNorthStars, shareOf, stagesOf, systemOf } from '../hooks/desk'
+import { NO_FOLLOWED, ROLES, crossCheck, stepsDoneAfter, followedOf, launchOf, libraryOf, nextRelease, parseNorthStars, shareOf, stagesOf, systemOf } from '../hooks/desk'
 import { crabSvg } from '../hooks/crabs'
 
 const BAND = {
@@ -744,4 +744,30 @@ test('box: removing the last block takes the tag out and keeps the words; a bare
   await send($, box.text)
   expect(sent[0]?.text).toBe('Run the desk checks below.')
   expect(contextOf(sent, 0)).toContain('[B2.1]')
+})
+
+// ---------------------------------------------------------------- steps done, like a waterfall
+
+test('steps: a step is done once every tag it sent comes back done; a skip takes it back out', () => {
+  const scope = ['B2.1', 'B2.2'].map(tag => ({ tag, text: tag }))
+  expect(stepsDoneAfter([], scope, [])).toEqual(['scope'])
+  expect(stepsDoneAfter(['stars', 'scope'], scope, [{ tag: 'B2.2', text: 'x', reason: 'not reported' }])).toEqual(['stars'])
+  // A Fix round touches no Build step.
+  expect(stepsDoneAfter(['scope'], [{ tag: 'F4', text: 'x' }], [])).toEqual(['scope'])
+})
+
+test('steps: after the agent reports a step done it shows Done with a tick, and the next step opens', async ($, on) => {
+  const { store } = world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await pane.find({ key: 'step-body-scope' })).toBeDefined()
+  await pane.press({ key: 'queue-scope' })
+  await send($, 'Go')
+  await finish($, ['B2.1', 'B2.2', 'B2.3', 'B2.4', 'B2.5'].map(tag => `${tag} · done`).join('\n'))
+  expect(store['v4.stepsDone']).toEqual(['scope'])
+  expect(await shownAt(pane, 'step-state-scope')).toBe('Done')
+  expect((await pane.findAll({ type: 'Svg' })).map(propsOf).some(one => one.alt === 'Done')).toBe(true)
+  expect(await pane.find({ key: 'step-body-plan' })).toBeDefined()
+  expect(await pane.find({ key: 'step-body-scope' })).toBeUndefined()
+  await dump('desk-steps', pane)
 })
