@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On, PromptSubmitInput } from 'claude-code'
 import { dump } from './dump'
-import { NO_FOLLOWED, ROLES, crossCheck, stepsDoneAfter, followedOf, launchOf, libraryOf, nextRelease, parseNorthStars, shareOf, stagesOf, systemOf } from '../hooks/desk'
+import { NO_FOLLOWED, ROLES, crossCheck, heavyRoundLine, stepsDoneAfter, followedOf, launchOf, libraryOf, nextRelease, parseNorthStars, shareOf, stagesOf, systemOf } from '../hooks/desk'
 import { crabSvg } from '../hooks/crabs'
 
 const BAND = {
@@ -553,48 +553,6 @@ test('words: "hand-off" turns hand-off on with the desk closed; an unclear push 
   expect(contextOf(sent, 4)).toBe('')
 })
 
-test('tracking: each round shows its tokens and time; the idea adds up to its cost to approval; a skipped check says what it saved', async ($, on) => {
-  const { clock } = world(on, PROJECT)
-  await start($)
-  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await pane.find({ key: 'tracking' })).toBeUndefined()
-  // Two design rounds.
-  for (const [i, tokens] of [2_000_000, 3_000_000].entries()) {
-    await pane.press({ key: 'queue-scope' })
-    await send($, 'Go')
-    await finish($, `Live at https://review.example/x\nB2.1 · done`, `d${i}`, tokens, 7 * 60_000)
-  }
-  expect(await shownAt(pane, 'tracking')).toBe('Last round · 3M tokens · 7 min to live link · -- peak contextDetails')
-  expect(await pane.find({ key: 'saved' })).toBeUndefined()
-  await pane.press({ key: 'round-more' })
-  let card = await shownAt(pane, 'tracking')
-  expect(card).toContain('This idea so far: 5M tokens over 2 rounds')
-  expect(await shownAt(pane, 'saved')).toBe('Skipped merge, typecheck and tests')
-  // The team reviews for two days, then the hand-off.
-  await clock.advance(2 * 24 * 60 * 60_000)
-  await pane.press({ key: 'phase-switch' })
-  await pane.press({ key: 'queue-scope' })
-  await send($, 'Go')
-  await finish($, 'PR https://pr.example/1\nNeeds an engineer: the API returns no empty state\nNeeds an engineer: none', 'h1', 14_000_000, 26 * 60_000)
-  card = await shownAt(pane, 'tracking')
-  expect(card).toContain('26 min to pull request')
-  expect(card).toContain('Cost to approval: 5M design + 14M hand-off = 19M · waited 2 d 0 h')
-  expect(await shownAt(pane, 'engineer-0')).toBe('Needs an engineer: the API returns no empty state')
-  expect(await pane.find({ key: 'engineer-1' })).toBeUndefined()
-  // Off again starts the next idea; its design round now knows what the skipped checks cost.
-  await pane.press({ key: 'phase-switch' })
-  await pane.press({ key: 'queue-scope' })
-  await send($, 'Go')
-  await finish($, 'https://review.example/y', 'd3', 3_000_000, 7 * 60_000)
-  expect(await shownAt(pane, 'tracking')).toContain('This idea so far: 3M tokens over 1 round')
-  expect(await shownAt(pane, 'saved')).toBe('Skipped merge, typecheck and tests · saved about 11.3M tokens and 19 min')
-  // The next idea starts clean: no engineer list from the last hand-off, and an unmeasured peak shows a dash.
-  expect(await pane.find({ key: 'engineer-0' })).toBeUndefined()
-  expect(await shownAt(pane, 'tracking')).toContain('-- peak context')
-  // One filled action: the switch is never the primary button.
-  expect(propsOf(await pane.find({ key: 'phase-switch' })).variant).toBeUndefined()
-  await dump('desk-tracking', pane)
-})
 
 test('flags: a long memory index and idle worktrees show as quiet lines', async ($, on) => {
   world(on, PROJECT, {}, {
@@ -607,18 +565,6 @@ test('flags: a long memory index and idle worktrees show as quiet lines', async 
   expect(await shownAt(pane, 'flag-1')).toContain('1 worktree untouched for 2 weeks')
 })
 
-test('setup: a new version asks for the base first and is tagged S1 to S5', async ($, on) => {
-  const { sent } = world(on, PROJECT)
-  await start($)
-  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await pane.press({ key: 'setup-queue' })
-  await send($, 'New version')
-  const block = contextOf(sent, 0)
-  expect(block).toContain('- [S1] Ask me which shared branch is the base. Never guess')
-  expect(block).toContain('- [S5] Update any scripts that name the old base')
-  expect(block).toContain('Only then the first push.')
-  expect(block).toContain('5 in all')
-})
 
 // ---------------------------------------------------------------- followed: checklist and system scores
 
@@ -781,4 +727,36 @@ test('drawings: every SVG carries a description, since the app skips one without
   expect(svgs.filter(one => typeof one.alt !== 'string' || one.alt.trim() === '')).toEqual([])
   expect(svgs.some(one => one.alt === 'North stars icon')).toBe(true)
   expect(svgs.some(one => one.alt === 'Divider')).toBe(true)
+})
+
+// ---------------------------------------------------------------- heads up: a heavy round
+
+test('heads up: a round at twice the usual tokens says so in plain words; a normal one says nothing', async ($, on) => {
+  expect(heavyRoundLine([{ tokens: 1e6 }, { tokens: 1e6 }])).toBeNull()
+  expect(heavyRoundLine([{ tokens: 1e6 }, { tokens: 1.2e6 }, { tokens: 0.9e6 }, { tokens: 1.5e6 }])).toBeNull()
+  expect(heavyRoundLine([{ tokens: 1e6 }, { tokens: 1.2e6 }, { tokens: 0.9e6 }, { tokens: 3e6 }])).toBe('Last round used 3× your usual tokens. Start a fresh chat for the next idea.')
+  world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  for (const [i, tokens] of [1_000_000, 1_200_000, 900_000].entries()) {
+    await pane.press({ key: 'queue-scope' })
+    await send($, 'Go')
+    await finish($, 'B2.1 · done', `r${i}`, tokens)
+  }
+  expect(await pane.find({ key: 'heads-up' })).toBeUndefined()
+  expect(await pane.find({ key: 'tracking' })).toBeUndefined()
+  expect(await pane.find({ key: 'setup' })).toBeUndefined()
+  await pane.press({ key: 'queue-scope' })
+  await send($, 'Go')
+  await finish($, 'B2.1 · done', 'r3', 3_000_000)
+  expect(await shownAt(pane, 'heads-up')).toContain('Last round used 3× your usual tokens. Start a fresh chat for the next idea.')
+  await dump('desk-heavy', pane)
+})
+
+test('goals: strategy and objective always show, as Not set yet until written', async ($, on) => {
+  world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await shownAt(pane, 'goal-strategy')).toBe('StrategyNot set yet')
+  expect(await shownAt(pane, 'goal-objective')).toBe('ObjectiveNot set yet')
 })

@@ -317,6 +317,21 @@ export const followedOf = (before: Followed, expected: Tagged[], missed: Skipped
   return next
 }
 
+// ------------------------------------------------------------------ a heavy round
+
+/**
+ * A plain warning when the last round used far more tokens than usual: twice the median of the rounds
+ * before it, with at least three to compare. Null otherwise, so the desk says nothing on a normal round.
+ */
+export const heavyRoundLine = (rounds: { tokens: number }[]): string | null => {
+  const last = rounds.at(-1)
+  const before = rounds.slice(-11, -1).map(one => one.tokens).filter(n => n > 0).sort((a, b) => a - b)
+  if (last === undefined || last.tokens === 0 || before.length < 3) return null
+  const median = before[Math.floor(before.length / 2)] ?? 0
+  if (median === 0 || last.tokens < median * 2) return null
+  return `Last round used ${Math.round((last.tokens / median) * 10) / 10}× your usual tokens. Start a fresh chat for the next idea.`
+}
+
 // ------------------------------------------------------------------ which Build steps are done
 
 /**

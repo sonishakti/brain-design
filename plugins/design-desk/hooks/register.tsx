@@ -18,6 +18,7 @@ import {
   NO_FOLLOWED,
   followedOf,
   libraryOf,
+  heavyRoundLine,
   markerOf,
   stepsDoneAfter,
   ownWords,
@@ -34,7 +35,6 @@ import {
   isWork,
   needsEngineer,
   parsePhaseRules,
-  setupBlock,
   shortCount,
   shortTime,
   tokensOf,
@@ -374,20 +374,6 @@ const recordRound = async ($: EngineInterface, answer: string, tokens: number, m
   await loadFlags($)
 }
 
-/**
- * What skipping the engineering checks saved in a design round: the average hand-off round against the
- * average design round, once both have been measured. Null until then, so the line never guesses.
- */
-const savedBy = (list: Round[]) => {
-  const design = list.filter(one => one.phase === 'design')
-  const handoffs = list.filter(one => one.phase === 'handoff')
-  if (design.length === 0 || handoffs.length === 0) return null
-  const mean = (values: number[]) => values.reduce((sum, one) => sum + one, 0) / values.length
-  const tokens = mean(handoffs.map(one => one.tokens)) - mean(design.map(one => one.tokens))
-  const ms = mean(handoffs.map(one => one.ms)) - mean(design.map(one => one.ms))
-  return tokens > 0 ? { tokens, ms: Math.max(0, ms) } : null
-}
-
 /** A stored score, kept only where it is a number from 0 to 100. */
 const scoresFrom = (stored: unknown): Followed => {
   const pct = (value: unknown) => (typeof value === 'number' && value >= 0 && value <= 100 ? value : null)
@@ -552,7 +538,6 @@ export const register: Register = on => {
     const isHandoff = await read($, handoff)
     const rules = await read($, phaseRules)
     const allRounds = await read($, rounds)
-    const theIdea = await read($, idea)
     const forEngineer = await read($, engineer)
     const quiet = await read($, flags)
     const isQueued = (key: string) => list.some(one => one.key === key)
@@ -616,15 +601,16 @@ export const register: Register = on => {
         {body as never}
       </Box>
     )
-    const goalLine = (key: string, name: string, text: string, isStrong: boolean) =>
-      text === '' ? null : (
-        <Box key={key} flexDirection="row" gap={1}>
+    const goalLine = (key: string, name: string, text: string, isStrong: boolean) => (
+      <Box key={key} flexDirection="row" gap={1}>
+        <Box key={`${key}-name`} flexShrink={0}>
           <Text dimColor>{name}</Text>
-          <Text bold={isStrong} dimColor={!isStrong}>
-            {text}
-          </Text>
         </Box>
-      )
+        <Text bold={isStrong && text !== ''} dimColor={!isStrong || text === ''}>
+          {text === '' ? 'Not set yet' : text}
+        </Text>
+      </Box>
+    )
 
     // ---- North stars: two goals side by side, number big. Empty until step 1 sets them.
     const hasStars = theStars.length > 0
@@ -738,40 +724,9 @@ export const register: Register = on => {
       </Box>
     )
 
-    // ---- The last round, in one line; the idea's cost and the saving behind Details.
-    const last = allRounds.at(-1)
-    const saved = savedBy(allRounds)
-    const roundOpen = isOpen['round-more'] === true
-    const tracking =
-      last === undefined ? null : (
-        <Box key="tracking" flexDirection="column" gap={0}>
-          <Box key="tracking-row" flexDirection="row" justifyContent="space-between" alignItems="center">
-            <Text dimColor wrap="truncate-end">
-              {[
-                'Last round',
-                `${last.tokens === 0 ? '--' : shortCount(last.tokens)} tokens`,
-                `${shortTime(last.ms)} ${last.hasLink ? (last.phase === 'handoff' ? 'to pull request' : 'to live link') : 'to answer'}`,
-                `${last.peak === 0 ? '--' : shortCount(last.peak)} peak context`,
-              ].join(' · ')}
-            </Text>
-            {more('round-more', roundOpen)}
-          </Box>
-          {roundOpen && (
-            <Text dimColor>
-              {theIdea.isHandedOff
-                ? `Cost to approval: ${shortCount(theIdea.designTokens)} design + ${shortCount(theIdea.tokens - theIdea.designTokens)} hand-off = ${shortCount(theIdea.tokens)}${theIdea.waitedMs > 0 ? ` · waited ${shortTime(theIdea.waitedMs)}` : ''}`
-                : `This idea so far: ${shortCount(theIdea.tokens)} tokens over ${theIdea.rounds} ${theIdea.rounds === 1 ? 'round' : 'rounds'}`}
-            </Text>
-          )}
-          {roundOpen && last.phase === 'design' && (
-            <Box key="saved">
-              <Text dimColor>
-                {saved === null ? 'Skipped merge, typecheck and tests' : `Skipped merge, typecheck and tests · saved about ${shortCount(saved.tokens)} tokens and ${shortTime(saved.ms)}`}
-              </Text>
-            </Box>
-          )}
-        </Box>
-      )
+    // ---- One warning when the last round was far heavier than usual; quiet otherwise.
+    const heavy = heavyRoundLine(allRounds)
+
     const engineerLines = forEngineer.slice(0, 4).map((line, i) => (
       <Box key={`engineer-${i}`}>
         <Text dimColor wrap="truncate-end">{`Needs an engineer: ${line}`}</Text>
@@ -867,7 +822,7 @@ export const register: Register = on => {
             <Button key={`scope-${name}`} label={scope === name ? `${name} ●` : name} dimColor={scope !== name} onPress={() => void setFixScope($, name)} />
           ))}
         </Box>
-        <Box key="fix-items" flexDirection="column" gap={0}>
+        <Box key="fix-items" flexDirection="column" gap={1}>
           {fixGroups}
         </Box>
         <Box key="fix-go" flexDirection="row" justifyContent="flex-end">
@@ -895,12 +850,6 @@ export const register: Register = on => {
           </Box>
         </Box>
       )
-    const setupRow = (
-      <Box key="setup" flexDirection="row" justifyContent="space-between" alignItems="center">
-        <Text dimColor>New version · its branches and links</Text>
-        <Button key="setup-queue" label={isQueued('setup') ? 'Set up ✓' : 'Set up'} dimColor={!isQueued('setup')} onPress={() => void addBlock($, setupBlock())} />
-      </Box>
-    )
     const policeRow = (
       <Box key="police" flexDirection="row" justifyContent="space-between" alignItems="center">
         <Box key="police-who" flexDirection="row" gap={1} alignItems="center">
@@ -911,10 +860,14 @@ export const register: Register = on => {
       </Box>
     )
 
-    const status = [tracking, ...engineerLines, ...flagLines].filter(one => one !== null)
+    const warnings = [
+      ...(heavy === null ? [] : [<Box key="flag-heavy" flexDirection="row" gap={1}><Text color="#B45309">●</Text><Text>{heavy}</Text></Box>]),
+      ...flagLines,
+    ]
     return (
       <Box key="desk" flexDirection="column" gap={1}>
         {section('goals', 'NORTH STARS', [northStars, launchBar === null ? null : sep('sep-launch'), launchBar])}
+        {warnings.length > 0 && section('heads-up', 'HEADS UP', warnings)}
         {section('work', 'BUILD OR FIX', [
           modeRow,
           sep('sep-tabs'),
@@ -923,7 +876,7 @@ export const register: Register = on => {
             Select from checklist
           </Text>,
           isBuild ? (
-            <Box key="build" flexDirection="column" gap={0}>
+            <Box key="build" flexDirection="column" gap={1}>
               {buildRows}
             </Box>
           ) : (
@@ -932,7 +885,7 @@ export const register: Register = on => {
           skippedCard,
         ])}
         {section('police-card', 'POLICE', [policeRow])}
-        {section('handoff', 'READY FOR ENGINEERS', [switchRow, ...(status.length > 0 ? [sep('sep-status'), ...status] : []), sep('sep-setup'), setupRow], <Button key="phase-switch" label={isHandoff ? 'On' : 'Off'} dimColor={!isHandoff} onPress={() => void setHandoff($, !isHandoff)} />)}
+        {section('handoff', 'READY FOR ENGINEERS', [switchRow, ...(engineerLines.length > 0 ? [sep('sep-engineer'), ...engineerLines] : [])], <Button key="phase-switch" label={isHandoff ? 'On' : 'Off'} dimColor={!isHandoff} onPress={() => void setHandoff($, !isHandoff)} />)}
       </Box>
     )
   })
@@ -974,6 +927,7 @@ const ICONS: Record<string, string> = {
   goals: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
   work: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
   'police-card': '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+  'heads-up': '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
   handoff: '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/>',
 }
 
