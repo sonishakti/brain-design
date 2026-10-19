@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On, PromptSubmitInput } from 'claude-code'
 import { dump } from './dump'
-import { ROLES, crossCheck, launchOf, nextRelease, parseNorthStars, shareOf, stagesOf } from '../hooks/desk'
+import { NO_FOLLOWED, ROLES, crossCheck, followedOf, launchOf, libraryOf, nextRelease, parseNorthStars, shareOf, stagesOf, systemOf } from '../hooks/desk'
 import { crabSvg } from '../hooks/crabs'
 
 const BAND = {
@@ -183,7 +183,7 @@ test('off: one switch for the whole desk; nothing rides', async ($, on) => {
   await pane.press({ key: 'numbers' })
   await pane.press({ key: 'desk-switch' })
   expect(store['v4.isOn']).toBe(false)
-  expect(await shownIn(pane)).toContain('Off: adds nothing to any prompt')
+  expect(await shownIn(pane)).toContain('Desk off · nothing is added to your prompts')
   expect(await shownIn(pane)).not.toContain('NORTH STARS')
   await send($, 'Hello')
   expect(contextOf(sent, 0)).toBe('')
@@ -475,10 +475,12 @@ test('switch: off by default with its line; on says what it runs; the rules file
   await dump('desk-handoff', pane)
 })
 
-test('switch: without a rules file the desk says where the lists go, and invents no step', async ($, on) => {
+test('switch: without a rules file the hint shows only once hand-off is on, and invents no step', async ($, on) => {
   world(on, PROJECT)
   await start($)
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await shownAt(pane, 'phase')).not.toContain('rules file')
+  await pane.press({ key: 'phase-switch' })
   expect(await shownAt(pane, 'phase')).toContain('Add "Design phase" and "Hand-off" lists to the rules file')
 })
 
@@ -587,4 +589,76 @@ test('setup: a new version asks for the base first and is tagged S1 to S5', asyn
   expect(block).toContain('- [S5] Update any scripts that name the old base')
   expect(block).toContain('Only then the first push.')
   expect(block).toContain('5 in all')
+})
+
+// ---------------------------------------------------------------- followed: checklist and system scores
+
+const COMPONENTS_JSON = JSON.stringify({
+  $schema: 'https://ui.shadcn.com/schema.json',
+  tailwind: { css: 'src/styles.css' },
+  aliases: { components: '@/components', ui: '@/components/ui' },
+})
+
+test('followed: the library comes from the rules file first, else components.json; System is read off the report', () => {
+  expect(libraryOf(COMPONENTS_JSON)).toBe('shadcn in components/ui, tokens in src/styles.css')
+  expect(libraryOf(JSON.stringify({ aliases: { components: '~/lib' } }))).toBe('the component library in lib/ui')
+  expect(libraryOf(COMPONENTS_JSON, '# Rules\n## Design system\n- Acme UI in packages/ui\n')).toBe('Acme UI in packages/ui')
+  expect(libraryOf('', '')).toBe('')
+  expect(libraryOf('not json')).toBe('')
+  expect(systemOf('F11 · done\nSystem · 92%')).toBe(92)
+  expect(systemOf('`System · 140 %`')).toBe(100)
+  expect(systemOf('No system line')).toBeNull()
+})
+
+test('followed: each mode scores only its own tags; a mode left out keeps its last score; System goes where it was asked', () => {
+  const build = [
+    { tag: 'B5.1', text: 'a' },
+    { tag: 'B5.2', text: 'b' },
+    { tag: 'B5.4', text: 'c' },
+    { tag: 'B5.7', text: 'd' },
+  ]
+  const after = followedOf(NO_FOLLOWED, [...build, { tag: 'S1', text: 'setup' }], [{ tag: 'B5.7', text: 'd', reason: 'not reported' }], 'System · 88%')
+  expect(after).toEqual({ build: { checklist: 75, system: 88 }, fix: { checklist: null, system: null } })
+  // A Fix round with no system tag: Fix gets its checklist, Build keeps its scores, and System stays unmeasured.
+  const next = followedOf(after, [{ tag: 'F1', text: 'x' }, { tag: 'F10', text: 'y' }], [], 'System · 50%')
+  expect(next).toEqual({ build: { checklist: 75, system: 88 }, fix: { checklist: 100, system: null } })
+})
+
+test('followed: the row shows the mode in use, empty until a report, then the share done and the System share', async ($, on) => {
+  const { sent, store } = world(on, { ...PROJECT, 'components.json': COMPONENTS_JSON })
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await shownAt(pane, 'followed')).toBe('Checklist--System--')
+  await pane.press({ key: 'mode-fix' })
+  await pane.press({ key: 'check-F4' })
+  await pane.press({ key: 'check-F5' })
+  await pane.press({ key: 'check-F11' })
+  await pane.press({ key: 'queue-fix' })
+  await send($, 'Go')
+  const block = contextOf(sent, 0)
+  expect(block).toContain('drift check --json` on the changed files, against shadcn in components/ui, tokens in src/styles.css')
+  expect(block).toContain('Then one more line, `System · <n>%`: the share of components, colours, type and spacing on the changed screens that come from shadcn in components/ui, tokens in src/styles.css.')
+  await finish($, ['Checked.', 'F4 · done', 'F5 · skipped · no tokens file found', 'F11 · done', 'System · 91%'].join('\n'))
+  expect(await shownAt(pane, 'followed')).toBe('Checklist67%System91%')
+  expect(store['v4.followed']).toEqual({ build: { checklist: null, system: null }, fix: { checklist: 67, system: 91 } })
+  await dump('desk-scored-fix', pane)
+  // Build has its own scores: still empty.
+  await pane.press({ key: 'mode-build' })
+  expect(await shownAt(pane, 'followed')).toBe('Checklist--System--')
+  // A Build prompt with no system tag asks for no System line.
+  await pane.press({ key: 'queue-scope' })
+  await send($, 'Go on')
+  expect(contextOf(sent, 1)).not.toContain('System ·')
+  await finish($, 'B2.1 · done\nB2.2 · done\nB2.3 · done\nB2.4 · done', 't2')
+  expect(await shownAt(pane, 'followed')).toBe('Checklist80%System--')
+  await dump('desk-scored-build', pane)
+})
+
+test('followed: scores survive a new session; a damaged stored score is dropped', async ($, on) => {
+  world(on, PROJECT, { 'v4.followed': { build: { checklist: 86, system: 'x' }, fix: { checklist: 400, system: 92 } } })
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await shownAt(pane, 'followed')).toBe('Checklist86%System--')
+  await pane.press({ key: 'mode-fix' })
+  expect(await shownAt(pane, 'followed')).toBe('Checklist--System92%')
 })

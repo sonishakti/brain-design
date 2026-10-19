@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Idea, Launch, Mode, NorthStar, Queued, Round, Skipped, Tagged } from '../types'
+import type { Followed, Score } from './desk'
 import { crabSvg } from './crabs'
 import type { Mood } from './crabs'
 import {
@@ -14,6 +15,9 @@ import {
   RULES_FILES,
   SWITCH_LINE,
   FIX_ITEMS,
+  NO_FOLLOWED,
+  followedOf,
+  libraryOf,
   PLACEHOLDER_STARS,
   ROLES,
   STEPS,
@@ -60,6 +64,7 @@ const STORE = {
   handoff: 'v4.handoff',
   rounds: 'v4.rounds',
   idea: 'v4.idea',
+  followed: 'v4.followed',
 } as const
 
 const BUILD_SCOPE = 'This build'
@@ -82,6 +87,8 @@ const rounds = atom({ plugin: 'design-desk', key: 'rounds' } as const, [] as Rou
 const idea = atom({ plugin: 'design-desk', key: 'idea' } as const, NEW_IDEA)
 const engineer = atom({ plugin: 'design-desk', key: 'needsEngineer' } as const, [] as string[])
 const flags = atom({ plugin: 'design-desk', key: 'flags' } as const, [] as string[])
+const followed = atom({ plugin: 'design-desk', key: 'followed' } as const, NO_FOLLOWED)
+const library = atom({ plugin: 'design-desk', key: 'library' } as const, '')
 
 /** Prompts the designer sends; a peer's, a notification's or the desk's own carry nothing. */
 const FROM_THE_DESIGNER = new Set(['composer', 'bridge', 'sdk', 'slack-ping'])
@@ -274,6 +281,9 @@ const loadProject = async ($: EngineInterface) => {
   const theLaunch = launchOf(allStages, release)
   await update($, launch, () => theLaunch)
   await update($, features, () => names)
+  const rulesText = (await Promise.all(RULES_FILES.map(file => readText($, at(file))))).join('\n')
+  const theLibrary = libraryOf(await readText($, at('components.json')), rulesText)
+  await update($, library, () => theLibrary)
 }
 
 const openDesk = ($: EngineInterface) => $.ui.open({ id: PANE, title: 'Design desk', focus: true, closeOnEscape: true })
@@ -286,7 +296,7 @@ const sendOut = async ($: EngineInterface, typed = '') => {
   const isHandoff = await read($, handoff)
   const rules = await read($, phaseRules)
   const phase = isWork(list) || isHandoffAsk(typed) ? (isHandoff ? handoffPrompt(rules) : designPrompt(rules)) : isUnclearPush(typed) ? ASK_PHASE : ''
-  const text = promptOf(list, phase)
+  const text = promptOf(list, phase, await read($, library))
   if (text === undefined) return undefined
   session.round = phase === '' || phase === ASK_PHASE ? null : { phase: isHandoff ? 'handoff' : 'design', at: await $.clock.now(), peak: 0 }
   await storeExpected($, tagsOf(list))
@@ -341,6 +351,17 @@ const savedBy = (list: Round[]) => {
   return tokens > 0 ? { tokens, ms: Math.max(0, ms) } : null
 }
 
+/** A stored score, kept only where it is a number from 0 to 100. */
+const scoresFrom = (stored: unknown): Followed => {
+  const pct = (value: unknown) => (typeof value === 'number' && value >= 0 && value <= 100 ? value : null)
+  const one = (value: unknown): Score => {
+    const raw = (value ?? {}) as Partial<Record<keyof Score, unknown>>
+    return { checklist: pct(raw.checklist), system: pct(raw.system) }
+  }
+  const raw = (stored ?? {}) as Partial<Record<Mode, unknown>>
+  return { build: one(raw.build), fix: one(raw.fix) }
+}
+
 // ------------------------------------------------------------------ the hooks
 
 export const register: Register = on => {
@@ -379,6 +400,8 @@ export const register: Register = on => {
     await update($, rounds, () => (Array.isArray(storedRounds) ? (storedRounds as Round[]).filter(one => one !== null && typeof one === 'object' && typeof one.tokens === 'number').slice(-40) : []))
     const storedIdea = await $.store.get(STORE.idea)
     await update($, idea, () => (storedIdea !== null && typeof storedIdea === 'object' && typeof (storedIdea as Idea).tokens === 'number' ? (storedIdea as Idea) : NEW_IDEA))
+    const storedFollowed = await $.store.get(STORE.followed)
+    await update($, followed, () => scoresFrom(storedFollowed))
     await update($, engineer, () => [])
     session.round = null
     await loadProject($)
@@ -421,6 +444,9 @@ export const register: Register = on => {
     if (waiting.length === 0) return answered
     const missed = crossCheck(waiting, e.answer)
     await update($, skipped, () => missed)
+    const scores = followedOf(await read($, followed), waiting, missed, e.answer)
+    await update($, followed, () => scores)
+    await keep($, STORE.followed, scores)
     await storeExpected($, [])
     return answered
   })
@@ -504,13 +530,31 @@ export const register: Register = on => {
         {text}
       </Text>
     )
-    const onSwitch = <Button key="desk-switch" label={isDeskOn ? 'On' : 'Off'} onPress={() => void setOn($, !isDeskOn)} />
+    const lib = await read($, library)
+    const scores = await read($, followed)
+    const onSwitch = (
+      <Box key="desk-toggle" flexDirection="row" gap={1} alignItems="center">
+        <Text dimColor>Desk</Text>
+        <Button key="desk-switch" label={isDeskOn ? 'On' : 'Off'} dimColor={!isDeskOn} onPress={() => void setOn($, !isDeskOn)} />
+      </Box>
+    )
+    /** A hairline between sections: an SVG rule on a graphical surface, a dim line of box-drawing on the terminal. */
+    const sep = (key: string) =>
+      Svg === undefined ? (
+        <Text key={key} dimColor>
+          {'─'.repeat(Math.max(8, Math.min(e.props.bodyColumns - 2, 60)))}
+        </Text>
+      ) : (
+        <Box key={key}>
+          <Svg source={RULE_SVG} alt="" height={1} />
+        </Box>
+      )
 
     if (!isDeskOn) {
       return (
         <Box key="desk" flexDirection="column" gap={1}>
           <Box key="off-row" flexDirection="row" justifyContent="space-between" alignItems="center">
-            <Text dimColor>Off: adds nothing to any prompt</Text>
+            <Text dimColor>Desk off · nothing is added to your prompts</Text>
             {onSwitch}
           </Box>
         </Box>
@@ -520,8 +564,11 @@ export const register: Register = on => {
     // ---- L1: the north stars, two goals side by side. Goals only: no readings on the card.
     const shown = theStars.length > 0 ? theStars : PLACEHOLDER_STARS
     const northStars = (
-      <Box key="stars" flexDirection="column" gap={0}>
-        {label('stars-label', 'NORTH STARS')}
+      <Box key="stars" flexDirection="column" gap={1}>
+        <Box key="stars-head" flexDirection="row" justifyContent="space-between" alignItems="center">
+          {label('stars-label', 'NORTH STARS')}
+          {onSwitch}
+        </Box>
         <Box key="stars-row" flexDirection="row" gap={1}>
           {shown.map((one, i) => (
             <Box key={`star-${i}`} flexDirection="column" flexGrow={1} borderStyle="round" borderColor={MUTED} paddingX={1}>
@@ -554,7 +601,7 @@ export const register: Register = on => {
               height={10}
             />
           )}
-          <Box key="launch-legend" flexDirection="row" columnGap={2} rowGap={0} flexWrap="wrap">
+          <Box key="launch-legend" flexDirection="row" columnGap={1} rowGap={0} flexWrap="wrap">
             {GROUPS.map(group => (
               <Box key={`legend-${group.id}`} flexDirection="row" gap={1}>
                 <Text color={group.color}>●</Text>
@@ -573,9 +620,32 @@ export const register: Register = on => {
         <Box key="mode-pick" flexDirection="row" gap={1} alignItems="center">
           <Button key="mode-build" label={isBuild ? 'Build ●' : 'Build'} dimColor={!isBuild} onPress={() => void setMode($, 'build')} />
           <Button key="mode-fix" label={isBuild ? 'Fix' : 'Fix ●'} dimColor={isBuild} onPress={() => void setMode($, 'fix')} />
-          <Text dimColor>{isBuild ? 'Make something new, step by step' : 'Check and flag what is wrong'}</Text>
+          <Text dimColor>{isBuild ? 'Make something new, step by step' : 'Flag what is wrong or missing'}</Text>
         </Box>
-        {onSwitch}
+      </Box>
+    )
+
+    // ---- Followed: the mode in use only. Checklist is its tags reported done; System is the share from the project's library.
+    const score = scores[theMode]
+    const pairs: [string, number | null][] = [
+      ['Checklist', score.checklist],
+      ['System', score.system],
+    ]
+    const followedRow = (
+      <Box key="followed" flexDirection="row" gap={2} alignItems="center">
+        {pairs.map(([name, pct]) => (
+          <Box key={`followed-${name}`} flexDirection="row" gap={1} alignItems="center" flexGrow={1}>
+            <Text>{name}</Text>
+            {Svg !== undefined && (
+              <Box key={`followed-bar-${name}`} flexGrow={1}>
+                <Svg source={pctSvg(pct)} alt={pct === null ? `${name}: not measured yet` : `${name} ${pct}%`} height={4} />
+              </Box>
+            )}
+            <Text color={toneOf(pct)} dimColor={pct === null}>
+              {pct === null ? '--' : `${pct}%`}
+            </Text>
+          </Box>
+        ))}
       </Box>
     )
 
@@ -589,7 +659,7 @@ export const register: Register = on => {
         </Box>
         <Text dimColor>{isHandoff ? SWITCH_LINE.on : SWITCH_LINE.off}</Text>
         {rules.source === '' ? (
-          <Text dimColor>{'Add "Design phase" and "Hand-off" lists to the rules file to set what each runs'}</Text>
+          isHandoff && <Text dimColor>{'Add "Design phase" and "Hand-off" lists to the rules file'}</Text>
         ) : (
           phaseSteps.map((line, i) => (
             <Text key={`phase-step-${i}`} dimColor wrap="truncate-end">{`· ${line}`}</Text>
@@ -607,8 +677,8 @@ export const register: Register = on => {
           <Text dimColor>THIS ROUND</Text>
           <Box key="tracking-row" flexDirection="row" gap={2}>
             {[
-              [shortCount(last.tokens), 'tokens'],
-              [shortTime(last.ms), last.hasLink ? (last.phase === 'handoff' ? 'ask to pull request' : 'ask to live link') : 'ask to answer'],
+              [last.tokens === 0 ? '--' : shortCount(last.tokens), 'tokens'],
+              [shortTime(last.ms), last.hasLink ? (last.phase === 'handoff' ? 'ask to pull request' : 'ask to live link') : 'time to answer'],
               [last.peak === 0 ? '--' : shortCount(last.peak), 'peak context'],
             ].map(([value, word]) => (
               <Box key={`tracking-${word}`} flexDirection="column">
@@ -662,14 +732,14 @@ export const register: Register = on => {
       const queued = isQueued(block.key)
       const role = ROLES[one.role]
       return (
-        <Box key={`step-${one.id}`} flexDirection="column" {...(isOpen ? { borderStyle: 'round', borderColor: CLAY, paddingX: 1 } : {})}>
+        <Box key={`step-${one.id}`} flexDirection="column" paddingX={1} {...(isOpen ? { borderStyle: 'round', borderColor: CLAY } : {})}>
           <Box key={`step-head-${one.id}`} flexDirection="row" gap={1} alignItems="center" justifyContent="space-between">
             <Box key={`step-who-${one.id}`} flexDirection="row" gap={1} alignItems="center">
               {crab(`crab-${one.id}`, one.role === 'cpo' ? 'cpo' : one.role, queued ? 'work' : 'idle')}
               <Button key={`open-step-${one.id}`} label={`${one.tag} ${one.name}`} plain onPress={() => void update($, step, () => (isOpen ? 'none' : one.id))} />
               <Text dimColor>{`${role?.name ?? ''} · ${role?.model ?? ''}`}</Text>
             </Box>
-            <Text color={CLAY}>{queued ? 'QUEUED' : `${block.tags.length} of ${one.items.length}`}</Text>
+            {queued ? <Text color={CLAY}>QUEUED</Text> : <Text dimColor>{`${block.tags.length} of ${one.items.length}`}</Text>}
           </Box>
           {isOpen && (
             <Box key={`step-body-${one.id}`} flexDirection="column" gap={0} paddingLeft={4}>
@@ -690,7 +760,7 @@ export const register: Register = on => {
 
     // ---- Fix: what to check, then the shorter checklist and one filled action.
     const scopes = [BUILD_SCOPE, ...theFeatures]
-    const fix = fixBlock(scope, ticks, session.plugin)
+    const fix = fixBlock(scope, ticks, session.plugin, lib)
     const fixQueued = isQueued(fix.key)
     const fixArea = (
       <Box key="fix" flexDirection="column" gap={1}>
@@ -719,7 +789,7 @@ export const register: Register = on => {
         <Box key="skipped-card" flexDirection="column" borderStyle="round" borderColor={CLAY} paddingX={1}>
           <Text bold color={CLAY}>{`The agent skipped ${missed.length}`}</Text>
           {missed.slice(0, 6).map(one => (
-            <Text key={`skipped-${one.tag}`} wrap="truncate-end">{`${one.tag} ${shortLine(one.text, 48)} · ${one.reason}`}</Text>
+            <Text key={`skipped-${one.tag}`}>{`${one.tag} ${one.text} · ${one.reason}`}</Text>
           ))}
           <Box key="skipped-actions" flexDirection="row" gap={1}>
             <Button key="pane-sendback" label="Send back" variant="primary" onPress={() => void addBlock($, sendBackBlock(missed))} />
@@ -737,12 +807,19 @@ export const register: Register = on => {
       </Box>
     )
 
+    const status = [tracking, savedLine, ...engineerLines, ...flagLines].filter(one => one !== null)
     return (
       <Box key="desk" flexDirection="column" gap={1}>
         {northStars}
+        {sep('sep-stars')}
         {launchBar}
-        {modeRow}
-        {switchRow}
+        {sep('sep-launch')}
+        <Box key="work" flexDirection="column" gap={1}>
+          {modeRow}
+          {followedRow}
+          {switchRow}
+        </Box>
+        {sep('sep-work')}
         {isBuild ? (
           <Box key="build" flexDirection="column" gap={0}>
             {buildRows}
@@ -751,16 +828,34 @@ export const register: Register = on => {
           fixArea
         )}
         {skippedCard}
-        {tracking}
-        {savedLine}
-        {engineerLines}
-        {flagLines}
-        {setupRow}
-        {policeRow}
+        {status.length > 0 && sep('sep-status')}
+        {status.length > 0 && (
+          <Box key="status" flexDirection="column" gap={1}>
+            {status}
+          </Box>
+        )}
+        {sep('sep-tools')}
+        <Box key="tools" flexDirection="column" gap={1}>
+          {setupRow}
+          {policeRow}
+        </Box>
       </Box>
     )
   })
 }
+
+/** Green from 90, plain from 70, amber below; muted until measured. */
+const toneOf = (pct: number | null) => (pct === null ? undefined : pct >= 90 ? '#15803D' : pct >= 70 ? undefined : '#B45309')
+
+/** A score's bar: one rounded track, filled to the share in the score's tone. */
+const pctSvg = (pct: number | null) => {
+  const fill = pct === null ? '' : `<rect width="${pct}" height="4" rx="2" fill="${toneOf(pct) ?? '#1F1E1D'}"/>`
+  const dark = pct === null || toneOf(pct) !== undefined ? '' : '<style>@media (prefers-color-scheme:dark){rect+rect{fill:#ECEAE4}}</style>'
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="4" viewBox="0 0 100 4" preserveAspectRatio="none">${dark}<rect width="100" height="4" rx="2" fill="${MUTED}" fill-opacity="0.25"/>${fill}</svg>`
+}
+
+/** The hairline between sections. */
+const RULE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1" viewBox="0 0 100 1" preserveAspectRatio="none"><rect width="100" height="1" fill="${MUTED}" fill-opacity="0.3"/></svg>`
 
 /** A goal number drawn large: the desktop draws text at one size, so the number is an SVG that follows the theme. */
 const bigWidth = (text: string) => Math.max(24, Math.ceil(text.length * 17.5) + 4)

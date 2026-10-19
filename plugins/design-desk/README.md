@@ -1,6 +1,6 @@
-# Design desk 3.5
+# Design desk 3.6
 
-A quiet desk. It adds nothing to a prompt until you tap. Each tap shows above the prompt box with a × to remove it, rides on your next prompt once, or goes alone with Send now. The On button switches the whole desk off.
+A quiet desk. It adds nothing to a prompt until you tap. Each tap shows above the prompt box with a × to remove it, rides on your next prompt once, or goes alone with Send now. The Desk On button, top right, switches the whole desk off.
 
 ## What it shows, top to bottom
 
@@ -8,6 +8,7 @@ A quiet desk. It adds nothing to a prompt until you tap. Each tap shows above th
 |---|---|---|
 | North stars (L1) | `work/northstars.md` | See the two goals side by side. Check current numbers asks for PostHog in chat. |
 | Launch (L2) | `work/registry.yaml` and every `work/**/F*.md` | See the next release date and the Done, WIP, In review and Blocked shares of its tasks. |
+| Followed | the agent's last report, per mode | See one row for the mode in use: Checklist is the share of its tags reported done, System the share of the changed screens built from this project's own library. `--` until measured. |
 | Build | the six steps below | Open a step, tick its checklist, Add it. |
 | Fix | the fifteen checks below | Pick This build or a feature, tick what to check, Check. |
 | Skipped | the agent's last reply | See which tags it left out or skipped. Send back, or Dismiss. |
@@ -52,6 +53,17 @@ Every item the desk sends carries a tag: `B2.4` for Build step 2, item 4, or `F3
 Fix: F1 Carried over from production (every filter, menu item, option, column, action and state), F2 Information architecture, F3 Flows, F4 Buttons, F5 Colour tokens, F6 Type scale, F7 Spacing, F8 States, F9 Light and dark, F10 Copy, F11 Design system drift (runs Buoy), F12 Target sizes, F13 Long strings and a second language, F14 Dark patterns, F15 Personal data.
 
 Build also asks for a guardrail metric (B1.6), a time budget and kill criteria (B3.6), first run and permission denied (B4.6), a dark-patterns check (B4.7), long strings and a second language (B5.8), and no personal data in logs (B5.9).
+
+## Followed: Checklist and System
+
+Each mode keeps its own two scores from its last report. Checklist counts that mode's tags (B for Build, F for Fix) reported done. When a prompt carries a design-system tag (B5.1, B5.2, B5.3, F5, F6, F7 or F11), it also asks for one line, `System · <n>%`, and the desk reads it. Green from 90, plain from 70, amber below.
+
+System is measured against the project's own library, never a generic one. The desk reads it from a `## Design system` list in the rules file (`CLAUDE.local.md`, `CLAUDE.md` or `AGENTS.md`), else from a shadcn `components.json` (its `ui` folder and tokens file). F11 names that library too.
+
+```md
+## Design system
+- Acme UI in packages/ui, tokens in packages/ui/tokens.css
+```
 
 ## The files it reads
 

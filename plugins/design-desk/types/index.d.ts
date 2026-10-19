@@ -55,6 +55,10 @@ declare module 'claude-code' {
       needsEngineer: string[]
       /** Quiet session housekeeping flags. */
       flags: string[]
+      /** Each mode's last scores: the share of its tags done, and the share from the project's library. */
+      followed: Record<Mode, { checklist: number | null; system: number | null }>
+      /** This project's own design system, in a few words, from its rules file or components.json. */
+      library: string
     }
   }
 }

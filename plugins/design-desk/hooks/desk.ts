@@ -2,7 +2,7 @@
 // project files it reads, the blocks it adds to a prompt, and the cross-check of the agent's report.
 // Nothing here talks to the engine, so all of it is tested directly.
 
-import type { Launch, LaunchGroup, NorthStar, Queued, Skipped, Tagged } from '../types'
+import type { Launch, LaunchGroup, Mode, NorthStar, Queued, Skipped, Tagged } from '../types'
 
 /** A role the desk hands work to: its crab, its model and its knowledge card. */
 export type Role = { id: string; name: string; model: 'Opus' | 'Sonnet' | 'Haiku'; card: string; color: string; ink: string }
@@ -166,8 +166,10 @@ export const buildBlock = (step: Step, checked: Record<string, boolean>, plugin:
 }
 
 /** The block for a Fix check: each ticked item on the chosen scope, handed to the role that owns it. */
-export const fixBlock = (scope: string, checked: Record<string, boolean>, plugin: string): Queued => {
-  const ticked = FIX_ITEMS.filter(one => isTicked(one, checked))
+export const fixBlock = (scope: string, checked: Record<string, boolean>, plugin: string, library = ''): Queued => {
+  const ticked = FIX_ITEMS.filter(one => isTicked(one, checked)).map(one =>
+    one.tag === 'F11' && library !== '' ? { ...one, how: `${one.how}, against ${library}` } : one,
+  )
   return {
     key: `fix|${scope}`,
     title: `Fix · ${scope}`,
@@ -221,7 +223,7 @@ export const tagsOf = (queue: Queued[]): Tagged[] => {
 }
 
 /** The text the next prompt carries: the phase, every queued block, then one report rule for all the tags. */
-export const promptOf = (queue: Queued[], phase = ''): string | undefined => {
+export const promptOf = (queue: Queued[], phase = '', library = ''): string | undefined => {
   if (queue.length === 0 && phase === '') return undefined
   const tags = tagsOf(queue)
   const parts = ['Design desk', ...(phase === '' ? [] : [phase]), ...queue.map(block => block.lines.join('\n'))]
@@ -229,6 +231,7 @@ export const promptOf = (queue: Queued[], phase = ''): string | undefined => {
     parts.push(
       `End your reply with one line per tag, ${tags.length} in all: \`${tags[0]?.tag} · done\`, or \`${tags[0]?.tag} · skipped · <why>\`. The desk checks every tag.`,
     )
+    if (tags.some(one => SYSTEM_TAGS.has(one.tag))) parts.push(systemAsk(library))
   }
   return parts.join('\n\n')
 }
@@ -247,6 +250,67 @@ export const crossCheck = (expected: Tagged[], answer: string): Skipped[] =>
     if (line !== null && (line[1] ?? '').toLowerCase() === 'done') return []
     return [{ tag: one.tag, text: one.text, reason: line === null ? 'not reported' : (line[2] ?? '').trim() || 'skipped, no reason given' }]
   })
+
+// ------------------------------------------------------------------ followed: how much the agent did
+
+/** The tags that measure the design system: components, colour, type, spacing and drift. */
+export const SYSTEM_TAGS = new Set(['B5.1', 'B5.2', 'B5.3', 'F5', 'F6', 'F7', 'F11'])
+
+/** The one extra report line those tags ask for. */
+export const systemAsk = (library = '') =>
+  `Then one more line, \`System · <n>%\`: the share of components, colours, type and spacing on the changed screens that come from ${library === '' ? "this project's own library" : library}.`
+
+/** The System share the agent reported, 0 to 100, or null when it reported none. */
+export const systemOf = (answer: string): number | null => {
+  const hit = /\bSystem\s*·\s*(\d{1,3}(?:\.\d+)?)\s*%/i.exec(answer)
+  return hit === null ? null : Math.min(100, Math.max(0, Math.round(Number(hit[1]))))
+}
+
+/** Which mode a tag belongs to: B is Build, F is Fix; setup and the rest count toward neither. */
+export const modeOfTag = (tag: string): Mode | null => (/^B\d/.test(tag) ? 'build' : /^F\d/.test(tag) ? 'fix' : null)
+
+/** One mode's last measure: the share of its tags reported done, and the System share; null until measured. */
+export type Score = { checklist: number | null; system: number | null }
+export type Followed = Record<Mode, Score>
+export const NO_FOLLOWED: Followed = { build: { checklist: null, system: null }, fix: { checklist: null, system: null } }
+
+/**
+ * The scores after one report. Each mode the prompt carried tags for gets the share of those tags done;
+ * the System share goes to the modes whose tags asked for it. A mode the prompt left out keeps its last score.
+ */
+export const followedOf = (before: Followed, expected: Tagged[], missed: Skipped[], answer: string): Followed => {
+  const system = systemOf(answer)
+  const lost = new Set(missed.map(one => one.tag))
+  const next: Followed = { build: { ...before.build }, fix: { ...before.fix } }
+  for (const which of ['build', 'fix'] as const) {
+    const mine = expected.filter(one => modeOfTag(one.tag) === which)
+    if (mine.length === 0) continue
+    const done = mine.filter(one => !lost.has(one.tag)).length
+    next[which].checklist = Math.round((done / mine.length) * 100)
+    if (system !== null && mine.some(one => SYSTEM_TAGS.has(one.tag))) next[which].system = system
+  }
+  return next
+}
+
+// ------------------------------------------------------------------ the project's own library
+
+/**
+ * What this project's design system is, in a few words: "## Design system" in the rules file wins,
+ * else a shadcn components.json gives its components folder and its tokens file. Empty when neither says.
+ */
+export const libraryOf = (componentsJson: string, rulesText = ''): string => {
+  const named = listUnder(rulesText, /design system/i)[0]
+  if (named !== undefined) return named
+  try {
+    const config = JSON.parse(componentsJson) as { $schema?: string; aliases?: { ui?: string; components?: string }; tailwind?: { css?: string } }
+    const folder = (config.aliases?.ui ?? (config.aliases?.components === undefined ? '' : `${config.aliases.components}/ui`)).replace(/^[@~]\//, '')
+    const kit = /shadcn/i.test(config.$schema ?? '') ? 'shadcn' : 'the component library'
+    if (folder === '') return ''
+    return `${kit} in ${folder}${config.tailwind?.css ? `, tokens in ${config.tailwind.css}` : ''}`
+  } catch {
+    return ''
+  }
+}
 
 // ------------------------------------------------------------------ the files
 
