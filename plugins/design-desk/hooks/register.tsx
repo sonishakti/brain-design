@@ -599,7 +599,10 @@ export const register: Register = on => {
     const section = (key: string, title: string, body: unknown, right?: unknown) => (
       <Box key={key} flexDirection="column" gap={1} backgroundColor={CARD} paddingX={1} paddingY={1}>
         <Box key={`${key}-head`} flexDirection="row" justifyContent="space-between" alignItems="center">
-          {label(`${key}-title`, title)}
+          <Box key={`${key}-name`} flexDirection="row" gap={1} alignItems="center">
+            {Svg !== undefined && ICONS[key] !== undefined && <Svg source={iconSvg(ICONS[key] ?? '')} alt="" width={16} height={16} />}
+            {label(`${key}-title`, title)}
+          </Box>
           {right ?? null}
         </Box>
         {body as never}
@@ -784,7 +787,7 @@ export const register: Register = on => {
       const queued = isQueued(block.key)
       const role = ROLES[one.role]
       return (
-        <Box key={`step-${one.id}`} flexDirection="column" paddingX={1} {...(isOpenStep ? { borderStyle: 'round', borderColor: CLAY } : {})}>
+        <Box key={`step-${one.id}`} flexDirection="column" paddingX={1} {...(isOpenStep ? { borderStyle: 'round', borderColor: 'text' } : {})}>
           <Box key={`step-head-${one.id}`} flexDirection="row" gap={1} alignItems="center" justifyContent="space-between">
             <Box key={`step-who-${one.id}`} flexDirection="row" gap={1} alignItems="center">
               {crab(`crab-${one.id}`, one.role === 'cpo' ? 'cpo' : one.role, queued ? 'work' : 'idle')}
@@ -929,7 +932,19 @@ const pctSvg = (pct: number | null) => {
 }
 
 /** The hairline between sections. */
-const RULE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1" viewBox="0 0 100 1" preserveAspectRatio="none"><rect width="100" height="1" fill="${MUTED}" fill-opacity="0.3"/></svg>`
+const RULE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1" viewBox="0 0 100 1" preserveAspectRatio="none"><rect width="100" height="1" fill="${MUTED}" fill-opacity="0.55"/></svg>`
+
+/** The cards' header icons, as lucide draws them: a 24-unit stroke at 2. */
+const ICONS: Record<string, string> = {
+  goals: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+  work: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+  'police-card': '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+  handoff: '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/>',
+}
+
+/** One header icon: ink in the light theme, light ink in the dark one. */
+const iconSvg = (paths: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><style>g{stroke:#5F5C55}@media (prefers-color-scheme:dark){g{stroke:#B5B1A8}}</style><g>${paths}</g></svg>`
 
 /** A goal number drawn large: the desktop draws text at one size, so the number is an SVG that follows the theme. */
 const bigWidth = (text: string) => Math.max(24, Math.ceil(text.length * 17.5) + 4)
