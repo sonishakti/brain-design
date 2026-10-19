@@ -319,8 +319,8 @@ export const FILES = { stars: 'work/northstars.md', registry: 'work/registry.yam
 
 /** What a fresh project shows: a template, never a product's own goals. */
 export const PLACEHOLDER_STARS: NorthStar[] = [
-  { big: '--', goal: 'North star 1', scope: 'Set it in Build' },
-  { big: '--', goal: 'North star 2', scope: 'Set it in Build' },
+  { big: '--', goal: 'Not set yet', scope: '' },
+  { big: '--', goal: 'Not set yet', scope: '' },
 ]
 
 /** The bullet lines of a file, without the bullet. */
@@ -448,8 +448,8 @@ export const parsePhaseRules = (text: string, source: string): PhaseRules => {
 
 /** The line under the switch, as board 16 says it. */
 export const SWITCH_LINE = {
-  off: 'Off while the team reviews. Pixel-perfect UI, fast and lean, no engineering checks.',
-  on: 'Approved. Runs merge, typecheck, tests and screenshots, then opens the pull request.',
+  off: 'Off: design only. Skips merge, typecheck and tests.',
+  on: 'On: merges, typechecks, tests, then opens the pull request.',
 }
 
 const rulesLines = (steps: string[], source: string) =>

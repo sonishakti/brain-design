@@ -89,6 +89,8 @@ const engineer = atom({ plugin: 'design-desk', key: 'needsEngineer' } as const, 
 const flags = atom({ plugin: 'design-desk', key: 'flags' } as const, [] as string[])
 const followed = atom({ plugin: 'design-desk', key: 'followed' } as const, NO_FOLLOWED)
 const library = atom({ plugin: 'design-desk', key: 'library' } as const, '')
+/** Which details are open: the hand-off details, a Fix group, the round's details. Open for the session only. */
+const opened = atom({ plugin: 'design-desk', key: 'opened' } as const, {} as Record<string, boolean>)
 
 /** Prompts the designer sends; a peer's, a notification's or the desk's own carry nothing. */
 const FROM_THE_DESIGNER = new Set(['composer', 'bridge', 'sdk', 'slack-ping'])
@@ -545,7 +547,7 @@ export const register: Register = on => {
           {'─'.repeat(Math.max(8, Math.min(e.props.bodyColumns - 2, 60)))}
         </Text>
       ) : (
-        <Box key={key}>
+        <Box key={key} flexDirection="column">
           <Svg source={RULE_SVG} alt="" height={1} />
         </Box>
       )
@@ -561,8 +563,13 @@ export const register: Register = on => {
       )
     }
 
-    // ---- L1: the north stars, two goals side by side. Goals only: no readings on the card.
-    const shown = theStars.length > 0 ? theStars : PLACEHOLDER_STARS
+    const isOpen = await read($, opened)
+    const flip = (key: string) => update($, opened, now => ({ ...now, [key]: !now[key] }))
+    const more = (key: string, open: boolean) => <Button key={key} label={open ? 'Hide' : 'Details'} plain dimColor onPress={() => void flip(key)} />
+
+    // ---- North stars: two goals side by side, number big. Empty until step 1 sets them.
+    const hasStars = theStars.length > 0
+    const shown = hasStars ? theStars : PLACEHOLDER_STARS
     const northStars = (
       <Box key="stars" flexDirection="column" gap={1}>
         <Box key="stars-head" flexDirection="row" justifyContent="space-between" alignItems="center">
@@ -573,27 +580,33 @@ export const register: Register = on => {
           {shown.map((one, i) => (
             <Box key={`star-${i}`} flexDirection="column" flexGrow={1} borderStyle="round" borderColor={MUTED} paddingX={1}>
               {Svg === undefined ? <Text bold>{one.big}</Text> : <Svg source={bigSvg(one.big)} alt={one.big} width={bigWidth(one.big)} height={36} />}
-              <Text>{one.goal}</Text>
-              <Text dimColor>{one.scope}</Text>
+              <Text dimColor={!hasStars}>{one.goal}</Text>
+              {hasStars && <Text dimColor>{one.scope}</Text>}
             </Box>
           ))}
         </Box>
-        <Box key="stars-foot" flexDirection="row" justifyContent="flex-end">
-          <Button key="numbers" label={isQueued('numbers') ? 'Check current numbers ✓' : 'Check current numbers'} dimColor={!isQueued('numbers')} onPress={() => void addBlock($, numbersBlock(theStars))} />
-        </Box>
+        {hasStars ? (
+          <Box key="stars-foot" flexDirection="row" justifyContent="flex-end">
+            <Button key="numbers" label={isQueued('numbers') ? 'Check current numbers ✓' : 'Check current numbers'} dimColor={!isQueued('numbers')} onPress={() => void addBlock($, numbersBlock(theStars))} />
+          </Box>
+        ) : (
+          <Text key="stars-hint" dimColor>
+            Set them in step 1
+          </Text>
+        )}
       </Box>
     )
 
-    // ---- L2: the launch, counted from the task stages in work/.
+    // ---- Launch: the next release and how its tasks stand. One quiet line until the work files exist.
     const launchBar =
       theLaunch === null ? (
-        <Box key="launch" flexDirection="column">
-          <Text bold>Launch: --</Text>
-          <Text dimColor>Add work/registry.yaml and feature files to see progress</Text>
+        <Box key="launch" flexDirection="row" gap={1}>
+          <Text bold>Launch</Text>
+          <Text dimColor>not set up</Text>
         </Box>
       ) : (
         <Box key="launch" flexDirection="column" gap={0}>
-          <Text bold>{`Launch: ${theLaunch.date === '' ? '--' : theLaunch.date}`}</Text>
+          <Text bold>{`Launch ${theLaunch.date === '' ? '--' : theLaunch.date}`}</Text>
           {Svg !== undefined && (
             <Svg
               source={launchSvg(theLaunch)}
@@ -613,93 +626,97 @@ export const register: Register = on => {
         </Box>
       )
 
-    // ---- Build or Fix: one choice, then the On switch for the whole desk.
+    // ---- Build or Fix.
     const isBuild = theMode === 'build'
     const modeRow = (
-      <Box key="mode" flexDirection="row" justifyContent="space-between" alignItems="center">
-        <Box key="mode-pick" flexDirection="row" gap={1} alignItems="center">
-          <Button key="mode-build" label={isBuild ? 'Build ●' : 'Build'} dimColor={!isBuild} onPress={() => void setMode($, 'build')} />
-          <Button key="mode-fix" label={isBuild ? 'Fix' : 'Fix ●'} dimColor={isBuild} onPress={() => void setMode($, 'fix')} />
-          <Text dimColor>{isBuild ? 'Make something new, step by step' : 'Flag what is wrong or missing'}</Text>
-        </Box>
+      <Box key="mode" flexDirection="row" gap={1} alignItems="center">
+        <Button key="mode-build" label={isBuild ? 'Build ●' : 'Build'} dimColor={!isBuild} onPress={() => void setMode($, 'build')} />
+        <Button key="mode-fix" label={isBuild ? 'Fix' : 'Fix ●'} dimColor={isBuild} onPress={() => void setMode($, 'fix')} />
+        <Text dimColor>{isBuild ? 'Make something new' : "Check what's there"}</Text>
       </Box>
     )
 
-    // ---- Followed: the mode in use only. Checklist is its tags reported done; System is the share from the project's library.
+    // ---- Scores for the mode in use, shown once the agent has reported.
     const score = scores[theMode]
     const pairs: [string, number | null][] = [
       ['Checklist', score.checklist],
-      ['System', score.system],
+      ['Design system', score.system],
     ]
-    const followedRow = (
-      <Box key="followed" flexDirection="row" gap={2} alignItems="center">
-        {pairs.map(([name, pct]) => (
-          <Box key={`followed-${name}`} flexDirection="row" gap={1} alignItems="center" flexGrow={1}>
-            <Text>{name}</Text>
-            {Svg !== undefined && (
-              <Box key={`followed-bar-${name}`} flexGrow={1}>
-                <Svg source={pctSvg(pct)} alt={pct === null ? `${name}: not measured yet` : `${name} ${pct}%`} height={4} />
-              </Box>
-            )}
-            <Text color={toneOf(pct)} dimColor={pct === null}>
-              {pct === null ? '--' : `${pct}%`}
-            </Text>
-          </Box>
-        ))}
-      </Box>
-    )
+    const followedRow =
+      score.checklist === null && score.system === null ? null : (
+        <Box key="followed" flexDirection="row" gap={2} alignItems="center">
+          {pairs.map(([name, pct]) => (
+            <Box key={`followed-${name}`} flexDirection="row" gap={1} alignItems="center" flexGrow={1}>
+              <Text>{name}</Text>
+              {Svg !== undefined && (
+                <Box key={`followed-bar-${name}`} flexGrow={1} flexDirection="column">
+                  <Svg source={pctSvg(pct)} alt={pct === null ? `${name}: not measured yet` : `${name} ${pct}%`} height={4} />
+                </Box>
+              )}
+              <Text color={toneOf(pct)} dimColor={pct === null}>
+                {pct === null ? '--' : `${pct}%`}
+              </Text>
+            </Box>
+          ))}
+        </Box>
+      )
 
-    // ---- Ready for engineers: off is the design phase, on is the hand-off. The rules file says what each runs.
+    // ---- Ready for engineers: one row; what each phase runs sits behind Details.
     const phaseSteps = isHandoff ? rules.handoff : rules.design
+    const phaseOpen = isOpen['phase-more'] === true
     const switchRow = (
       <Box key="phase" flexDirection="column" gap={0}>
         <Box key="phase-row" flexDirection="row" justifyContent="space-between" alignItems="center">
-          <Text bold>Ready for engineers</Text>
+          <Box key="phase-name" flexDirection="row" gap={1} alignItems="center">
+            <Text bold>Ready for engineers</Text>
+            {more('phase-more', phaseOpen)}
+          </Box>
           <Button key="phase-switch" label={isHandoff ? 'On' : 'Off'} dimColor={!isHandoff} onPress={() => void setHandoff($, !isHandoff)} />
         </Box>
-        <Text dimColor>{isHandoff ? SWITCH_LINE.on : SWITCH_LINE.off}</Text>
-        {rules.source === '' ? (
-          isHandoff && <Text dimColor>{'Add "Design phase" and "Hand-off" lists to the rules file'}</Text>
-        ) : (
-          phaseSteps.map((line, i) => (
-            <Text key={`phase-step-${i}`} dimColor wrap="truncate-end">{`· ${line}`}</Text>
-          ))
-        )}
+        {phaseOpen && <Text dimColor>{isHandoff ? SWITCH_LINE.on : SWITCH_LINE.off}</Text>}
+        {phaseOpen &&
+          (rules.source === '' ? (
+            <Text dimColor>{'Add "Design phase" and "Hand-off" lists to the rules file'}</Text>
+          ) : (
+            phaseSteps.map((line, i) => (
+              <Text key={`phase-step-${i}`} dimColor wrap="truncate-end">{`· ${line}`}</Text>
+            ))
+          ))}
       </Box>
     )
 
-    // ---- What the switch saves, read from the session's own usage.
+    // ---- The last round, in one line; the idea's cost and the saving behind Details.
     const last = allRounds.at(-1)
     const saved = savedBy(allRounds)
+    const roundOpen = isOpen['round-more'] === true
     const tracking =
       last === undefined ? null : (
-        <Box key="tracking" flexDirection="column" borderStyle="round" borderColor={MUTED} paddingX={1}>
-          <Text dimColor>THIS ROUND</Text>
-          <Box key="tracking-row" flexDirection="row" gap={2}>
-            {[
-              [last.tokens === 0 ? '--' : shortCount(last.tokens), 'tokens'],
-              [shortTime(last.ms), last.hasLink ? (last.phase === 'handoff' ? 'ask to pull request' : 'ask to live link') : 'time to answer'],
-              [last.peak === 0 ? '--' : shortCount(last.peak), 'peak context'],
-            ].map(([value, word]) => (
-              <Box key={`tracking-${word}`} flexDirection="column">
-                <Text bold>{value}</Text>
-                <Text dimColor>{word}</Text>
-              </Box>
-            ))}
+        <Box key="tracking" flexDirection="column" gap={0}>
+          <Box key="tracking-row" flexDirection="row" justifyContent="space-between" alignItems="center">
+            <Text dimColor wrap="truncate-end">
+              {[
+                'Last round',
+                `${last.tokens === 0 ? '--' : shortCount(last.tokens)} tokens`,
+                `${shortTime(last.ms)} ${last.hasLink ? (last.phase === 'handoff' ? 'to pull request' : 'to live link') : 'to answer'}`,
+                `${last.peak === 0 ? '--' : shortCount(last.peak)} peak context`,
+              ].join(' · ')}
+            </Text>
+            {more('round-more', roundOpen)}
           </Box>
-          <Text dimColor>
-            {theIdea.isHandedOff
-              ? `Cost to approval: ${shortCount(theIdea.designTokens)} design + ${shortCount(theIdea.tokens - theIdea.designTokens)} hand-off = ${shortCount(theIdea.tokens)}${theIdea.waitedMs > 0 ? ` · waited ${shortTime(theIdea.waitedMs)}` : ''}`
-              : `This idea so far: ${shortCount(theIdea.tokens)} tokens over ${theIdea.rounds} ${theIdea.rounds === 1 ? 'round' : 'rounds'}`}
-          </Text>
-        </Box>
-      )
-    const savedLine =
-      last === undefined || last.phase !== 'design' ? null : (
-        <Box key="saved">
-          <Text dimColor>
-            {saved === null ? 'Skipped merge, typecheck and tests' : `Skipped merge, typecheck and tests · saved about ${shortCount(saved.tokens)} tokens and ${shortTime(saved.ms)}`}
-          </Text>
+          {roundOpen && (
+            <Text dimColor>
+              {theIdea.isHandedOff
+                ? `Cost to approval: ${shortCount(theIdea.designTokens)} design + ${shortCount(theIdea.tokens - theIdea.designTokens)} hand-off = ${shortCount(theIdea.tokens)}${theIdea.waitedMs > 0 ? ` · waited ${shortTime(theIdea.waitedMs)}` : ''}`
+                : `This idea so far: ${shortCount(theIdea.tokens)} tokens over ${theIdea.rounds} ${theIdea.rounds === 1 ? 'round' : 'rounds'}`}
+            </Text>
+          )}
+          {roundOpen && last.phase === 'design' && (
+            <Box key="saved">
+              <Text dimColor>
+                {saved === null ? 'Skipped merge, typecheck and tests' : `Skipped merge, typecheck and tests · saved about ${shortCount(saved.tokens)} tokens and ${shortTime(saved.ms)}`}
+              </Text>
+            </Box>
+          )}
         </Box>
       )
     const engineerLines = forEngineer.slice(0, 4).map((line, i) => (
@@ -713,41 +730,36 @@ export const register: Register = on => {
         <Text dimColor>{line}</Text>
       </Box>
     ))
-    const setupRow = (
-      <Box key="setup" flexDirection="row" justifyContent="space-between" alignItems="center">
-        <Text dimColor>New epic, feature set or version</Text>
-        <Button key="setup-queue" label={isQueued('setup') ? 'Set up ✓' : 'Set up'} dimColor={!isQueued('setup')} onPress={() => void addBlock($, setupBlock())} />
-      </Box>
-    )
 
     const checkRow = (key: string, tag: string, text: string, isTickedNow: boolean) => (
-      <Button key={key} label={`${isTickedNow ? '☑' : '☐'} ${tag} ${text}`} plain dimColor={!isTickedNow} onPress={() => void toggleItem($, tag, isTickedNow)} />
+      <Button key={key} label={`${isTickedNow ? '☑' : '☐'} ${text}`} plain dimColor={!isTickedNow} onPress={() => void toggleItem($, tag, isTickedNow)} />
     )
+    const checks = (n: number) => `${n} ${n === 1 ? 'check' : 'checks'}`
 
-    // ---- Build: five steps; the open one shows its checklist and one filled action.
+    // ---- Build: six steps in order, one open at a time; the open one shows its checks and one filled action.
     const openStep = chosenStep === '' ? (theStars.length === 0 ? 'stars' : 'scope') : chosenStep
     const buildRows = STEPS.map(one => {
-      const isOpen = openStep === one.id
+      const isOpenStep = openStep === one.id
       const block = buildBlock(one, ticks, session.plugin)
       const queued = isQueued(block.key)
       const role = ROLES[one.role]
       return (
-        <Box key={`step-${one.id}`} flexDirection="column" paddingX={1} {...(isOpen ? { borderStyle: 'round', borderColor: CLAY } : {})}>
+        <Box key={`step-${one.id}`} flexDirection="column" paddingX={1} {...(isOpenStep ? { borderStyle: 'round', borderColor: CLAY } : {})}>
           <Box key={`step-head-${one.id}`} flexDirection="row" gap={1} alignItems="center" justifyContent="space-between">
             <Box key={`step-who-${one.id}`} flexDirection="row" gap={1} alignItems="center">
               {crab(`crab-${one.id}`, one.role === 'cpo' ? 'cpo' : one.role, queued ? 'work' : 'idle')}
-              <Button key={`open-step-${one.id}`} label={`${one.tag} ${one.name}`} plain onPress={() => void update($, step, () => (isOpen ? 'none' : one.id))} />
-              <Text dimColor>{`${role?.name ?? ''} · ${role?.model ?? ''}`}</Text>
+              <Button key={`open-step-${one.id}`} label={`${one.tag.slice(1)}. ${one.name}`} plain onPress={() => void update($, step, () => (isOpenStep ? 'none' : one.id))} />
+              <Text dimColor>{role?.name ?? ''}</Text>
             </Box>
-            {queued ? <Text color={CLAY}>QUEUED</Text> : <Text dimColor>{`${block.tags.length} of ${one.items.length}`}</Text>}
+            {queued ? <Text color={CLAY}>Added</Text> : <Text dimColor>{checks(block.tags.length)}</Text>}
           </Box>
-          {isOpen && (
+          {isOpenStep && (
             <Box key={`step-body-${one.id}`} flexDirection="column" gap={0} paddingLeft={4}>
               {one.items.map(entry => checkRow(`check-${entry.tag}`, entry.tag, entry.text, isTicked(entry, ticks)))}
               <Box key={`step-go-${one.id}`} flexDirection="row" justifyContent="flex-end">
                 <Button
                   key={`queue-${one.id}`}
-                  label={queued ? `${one.name} ✓` : `Add ${one.name}`}
+                  label={queued ? 'Added ✓' : block.tags.length === 0 ? 'Tick what to add' : `Add ${checks(block.tags.length)}`}
                   {...(queued || block.tags.length === 0 ? { dimColor: true } : { variant: 'primary' as const })}
                   onPress={() => void (block.tags.length === 0 ? undefined : addBlock($, block))}
                 />
@@ -758,24 +770,43 @@ export const register: Register = on => {
       )
     })
 
-    // ---- Fix: what to check, then the shorter checklist and one filled action.
+    // ---- Fix: what to check, then three groups that open on tap, then one filled action.
     const scopes = [BUILD_SCOPE, ...theFeatures]
     const fix = fixBlock(scope, ticks, session.plugin, lib)
     const fixQueued = isQueued(fix.key)
+    const fixGroups = FIX_GROUPS.map(group => {
+      const items = FIX_ITEMS.filter(one => group.roles.includes(one.role))
+      const ticked = items.filter(one => isTicked(one, ticks)).length
+      const groupOpen = isOpen[`group-${group.id}`] === true
+      return (
+        <Box key={`group-${group.id}`} flexDirection="column" gap={0}>
+          <Box key={`group-head-${group.id}`} flexDirection="row" justifyContent="space-between" alignItems="center">
+            <Button key={`open-group-${group.id}`} label={`${groupOpen ? '▾' : '▸'} ${group.name}`} plain onPress={() => void flip(`group-${group.id}`)} />
+            <Text dimColor={ticked === 0} color={ticked === 0 ? undefined : CLAY}>{`${ticked} of ${items.length}`}</Text>
+          </Box>
+          {groupOpen && (
+            <Box key={`group-body-${group.id}`} flexDirection="column" gap={0} paddingLeft={2}>
+              {items.map(entry => checkRow(`check-${entry.tag}`, entry.tag, entry.text, isTicked(entry, ticks)))}
+            </Box>
+          )}
+        </Box>
+      )
+    })
     const fixArea = (
       <Box key="fix" flexDirection="column" gap={1}>
-        <Box key="fix-scope" flexDirection="row" gap={1} flexWrap="wrap">
+        <Box key="fix-scope" flexDirection="row" gap={1} flexWrap="wrap" alignItems="center">
+          <Text dimColor>Check</Text>
           {scopes.map(name => (
             <Button key={`scope-${name}`} label={scope === name ? `${name} ●` : name} dimColor={scope !== name} onPress={() => void setFixScope($, name)} />
           ))}
         </Box>
         <Box key="fix-items" flexDirection="column" gap={0}>
-          {FIX_ITEMS.map(entry => checkRow(`check-${entry.tag}`, entry.tag, entry.text, isTicked(entry, ticks)))}
+          {fixGroups}
         </Box>
         <Box key="fix-go" flexDirection="row" justifyContent="flex-end">
           <Button
             key="queue-fix"
-            label={fixQueued ? 'Check these ✓' : fix.tags.length === 0 ? 'Tick what to check' : `Check ${fix.tags.length}`}
+            label={fixQueued ? 'Added ✓' : fix.tags.length === 0 ? 'Tick what to check' : `Add ${checks(fix.tags.length)}`}
             {...(fixQueued || fix.tags.length === 0 ? { dimColor: true } : { variant: 'primary' as const })}
             onPress={() => void (fix.tags.length === 0 ? undefined : addBlock($, fix))}
           />
@@ -783,13 +814,13 @@ export const register: Register = on => {
       </Box>
     )
 
-    // ---- What the agent left out of its last report, then the police, called by hand.
+    // ---- What the agent left out of its last report.
     const skippedCard =
       missed.length === 0 ? null : (
         <Box key="skipped-card" flexDirection="column" borderStyle="round" borderColor={CLAY} paddingX={1}>
-          <Text bold color={CLAY}>{`The agent skipped ${missed.length}`}</Text>
+          <Text bold color={CLAY}>{`${checks(missed.length)} skipped`}</Text>
           {missed.slice(0, 6).map(one => (
-            <Text key={`skipped-${one.tag}`}>{`${one.tag} ${one.text} · ${one.reason}`}</Text>
+            <Text key={`skipped-${one.tag}`}>{`${one.text} · ${one.reason}`}</Text>
           ))}
           <Box key="skipped-actions" flexDirection="row" gap={1}>
             <Button key="pane-sendback" label="Send back" variant="primary" onPress={() => void addBlock($, sendBackBlock(missed))} />
@@ -797,17 +828,23 @@ export const register: Register = on => {
           </Box>
         </Box>
       )
+    const setupRow = (
+      <Box key="setup" flexDirection="row" justifyContent="space-between" alignItems="center">
+        <Text dimColor>New version?</Text>
+        <Button key="setup-queue" label={isQueued('setup') ? 'Set up ✓' : 'Set up'} dimColor={!isQueued('setup')} onPress={() => void addBlock($, setupBlock())} />
+      </Box>
+    )
     const policeRow = (
       <Box key="police" flexDirection="row" justifyContent="space-between" alignItems="center">
         <Box key="police-who" flexDirection="row" gap={1} alignItems="center">
           {crab('crab-police', 'police', isQueued('police') ? 'work' : 'idle')}
-          <Text dimColor>Police · when the agent broke a rule</Text>
+          <Text dimColor>Agent broke a rule?</Text>
         </Box>
-        <Button key="police-flag" label={isQueued('police') ? 'Flagged ✓' : 'Flag the agent'} dimColor={!isQueued('police')} onPress={() => void addBlock($, policeBlock(session.plugin, session.brain, missed))} />
+        <Button key="police-flag" label={isQueued('police') ? 'Flagged ✓' : 'Flag it'} dimColor={!isQueued('police')} onPress={() => void addBlock($, policeBlock(session.plugin, session.brain, missed))} />
       </Box>
     )
 
-    const status = [tracking, savedLine, ...engineerLines, ...flagLines].filter(one => one !== null)
+    const status = [tracking, ...engineerLines, ...flagLines].filter(one => one !== null)
     return (
       <Box key="desk" flexDirection="column" gap={1}>
         {northStars}
@@ -820,14 +857,16 @@ export const register: Register = on => {
           {switchRow}
         </Box>
         {sep('sep-work')}
-        {isBuild ? (
-          <Box key="build" flexDirection="column" gap={0}>
-            {buildRows}
-          </Box>
-        ) : (
-          fixArea
-        )}
-        {skippedCard}
+        <Box key="list" flexDirection="column" gap={1}>
+          {isBuild ? (
+            <Box key="build" flexDirection="column" gap={0}>
+              {buildRows}
+            </Box>
+          ) : (
+            fixArea
+          )}
+          {skippedCard}
+        </Box>
         {status.length > 0 && sep('sep-status')}
         {status.length > 0 && (
           <Box key="status" flexDirection="column" gap={1}>
@@ -843,6 +882,13 @@ export const register: Register = on => {
     )
   })
 }
+
+/** The Fix checks in three groups, by who owns them. */
+const FIX_GROUPS = [
+  { id: 'flows', name: 'Flows and words', roles: ['ux', 'copy'] },
+  { id: 'visual', name: 'Visual', roles: ['ui'] },
+  { id: 'quality', name: 'Quality', roles: ['qa'] },
+] as const
 
 /** Green from 90, plain from 70, amber below; muted until measured. */
 const toneOf = (pct: number | null) => (pct === null ? undefined : pct >= 90 ? '#15803D' : pct >= 70 ? undefined : '#B45309')

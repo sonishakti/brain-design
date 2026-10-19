@@ -1,8 +1,10 @@
-# Design desk 3.6
+# Design desk 3.7
 
 A quiet desk. It adds nothing to a prompt until you tap. Each tap shows above the prompt box with a × to remove it, rides on your next prompt once, or goes alone with Send now. The Desk On button, top right, switches the whole desk off.
 
 ## What it shows, top to bottom
+
+One look first, detail on tap. Steps are numbered 1 to 6 and only the next one is open. Fix checks sit in three groups (Flows and words, Visual, Quality) that open on tap. Ready for engineers and the last round each show one line, with the rest behind Details. Scores appear after the agent's first report. Tags such as B2.4 and F3 go to the agent but are never shown to you.
 
 | Part | Reads | You can |
 |---|---|---|
