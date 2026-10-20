@@ -149,6 +149,13 @@ test('cross-check: a tag reported done passes, a skipped one keeps its reason, a
     { tag: 'B2.4', text: 'Cite the source', reason: 'the call notes were not found' },
     { tag: 'B2.5', text: 'Change no task until I confirm', reason: 'not reported' },
   ])
+  // The table the desk asks for reads the same way; a capitalised or bold status counts.
+  const table = ['| Tag | Step | Check | Status | Note |', '|---|---|---|---|---|', '| B2.1 | Scope | Read the task list | Done |  |', '| B2.4 | Scope | Cite the source | **skipped** | the call notes were not found |'].join('\n')
+  expect(crossCheck(expected, table)).toEqual([
+    { tag: 'B2.4', text: 'Cite the source', reason: 'the call notes were not found' },
+    { tag: 'B2.5', text: 'Change no task until I confirm', reason: 'not reported' },
+  ])
+  expect(crossCheck([{ tag: 'F1', text: 'x' }], '| F10 | Fix | Copy | done |  |')).toEqual([{ tag: 'F1', text: 'x', reason: 'not reported' }])
   // F1 must not be matched by F10 or F11, nor B2.1 by B2.10.
   expect(crossCheck([{ tag: 'F1', text: 'x' }], 'F10 · done\nF11 · done')).toEqual([{ tag: 'F1', text: 'x', reason: 'not reported' }])
   expect(crossCheck([{ tag: 'B2.1', text: 'x' }], 'B2.10 · done')).toEqual([{ tag: 'B2.1', text: 'x', reason: 'not reported' }])
@@ -231,7 +238,7 @@ test('L1: Check current numbers asks for both north stars from PostHog, in chat,
   const block = contextOf(sent, 0)
   expect(block).toContain('Run PostHog and report the current numbers for Time to first value (p80 of new users, goal < 2 min) and Task success rate (all active users, goal 90%)')
   expect(block).toContain('If PostHog is not connected, say so and change nothing.')
-  expect(block).not.toContain('one line per tag')
+  expect(block).not.toContain('one row per check')
 })
 
 test('L2: the launch date and the four shares come from the work/ task stages', async ($, on) => {
@@ -266,7 +273,9 @@ test('build: a step checklist ticks and unticks; Add queues only the ticked item
   expect(block).toContain('Scope, by the PM on Opus')
   expect(block).toContain('- [B2.1] Read the task list in work/ and the API docs')
   expect(block).not.toContain('[B2.2]')
-  expect(block).toContain('End your reply with one line per tag, 4 in all: `B2.1 · done`, or `B2.1 · skipped · <why>`. The desk checks every tag.')
+  expect(block).toContain('End your reply with this table, one row per check, 4 in all.')
+  expect(block).toContain('| Tag | Step | Check | Status | Note |')
+  expect(block).toContain('| B2.1 | Scope | Read the task list in work/ and the API docs |  |  |')
   // Sent once: the next prompt carries nothing.
   await send($, 'Thanks')
   expect(contextOf(sent, 1)).toBe('')
@@ -476,7 +485,7 @@ test('police: called by hand from the bottom row; it carries no tags and names w
   expect(block).toContain('Police, by the Police on Opus')
   expect(block).toContain('AGENTS.md')
   expect(block).toContain('It left out: B2.2, B2.3, B2.4, B2.5.')
-  expect(block).not.toContain('one line per tag')
+  expect(block).not.toContain('one row per check')
 })
 
 // ---------------------------------------------------------------- Ready for engineers

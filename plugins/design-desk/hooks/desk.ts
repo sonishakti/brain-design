@@ -229,15 +229,33 @@ export const tagsOf = (queue: Queued[]): Tagged[] => {
   return out
 }
 
+/** The step a tag belongs to, in words: the Build step's name, or Fix. */
+export const stepNameOf = (tag: string) =>
+  STEPS.find(step => step.items.some(one => one.tag === tag))?.name ?? (/^F\d/.test(tag) ? 'Fix' : /^S\d/.test(tag) ? 'Set-up' : '')
+
+/** A table cell: one line, no pipes. */
+const cell = (text: string) => text.replace(/\|/g, '/').replace(/\s+/g, ' ').trim()
+
+/**
+ * The report the agent ends with: one row per check, its step and the check in words, so the designer reads
+ * the result without decoding tags. The desk fills Tag, Step and Check; the agent fills Status and Note.
+ */
+export const reportTable = (tags: Tagged[]) =>
+  [
+    `End your reply with this table, one row per check, ${tags.length} in all. Fill Status with done or skipped, and Note with why for a skip. Keep each Tag as written; the desk checks every row.`,
+    '',
+    '| Tag | Step | Check | Status | Note |',
+    '|---|---|---|---|---|',
+    ...tags.map(one => `| ${one.tag} | ${stepNameOf(one.tag)} | ${cell(one.text)} |  |  |`),
+  ].join('\n')
+
 /** The text the next prompt carries: the phase, every queued block, then one report rule for all the tags. */
 export const promptOf = (queue: Queued[], phase = '', library = ''): string | undefined => {
   if (queue.length === 0 && phase === '') return undefined
   const tags = tagsOf(queue)
   const parts = ['Design desk', ...(phase === '' ? [] : [phase]), ...queue.map(block => block.lines.join('\n'))]
   if (tags.length > 0) {
-    parts.push(
-      `End your reply with one line per tag, ${tags.length} in all: \`${tags[0]?.tag} · done\`, or \`${tags[0]?.tag} · skipped · <why>\`. The desk checks every tag.`,
-    )
+    parts.push(reportTable(tags))
     if (tags.some(one => SYSTEM_TAGS.has(one.tag))) parts.push(systemAsk(library))
   }
   return parts.join('\n\n')
@@ -253,7 +271,9 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
  */
 export const crossCheck = (expected: Tagged[], answer: string): Skipped[] =>
   expected.flatMap(one => {
-    const line = new RegExp(`\\[?${escape(one.tag)}\\]?\\s*·\\s*(done|skipped)\\b(?:\\s*·\\s*([^\\n\`]+))?`, 'i').exec(answer)
+    // The table row first (| Tag | Step | Check | Status | Note |), then the older one-line form (Tag · done).
+    const row = new RegExp(`\\|\\s*\\[?${escape(one.tag)}\\]?\\s*\\|(?:[^|\\n]*\\|){2}\\s*\\**(done|skipped)\\b[^|\\n]*\\|\\s*([^|\\n]*)`, 'i').exec(answer)
+    const line = row ?? new RegExp(`\\[?${escape(one.tag)}\\]?\\s*·\\s*(done|skipped)\\b(?:\\s*·\\s*([^\\n\`]+))?`, 'i').exec(answer)
     if (line !== null && (line[1] ?? '').toLowerCase() === 'done') return []
     return [{ tag: one.tag, text: one.text, reason: line === null ? 'not reported' : (line[2] ?? '').trim() || 'skipped, no reason given' }]
   })

@@ -1,4 +1,4 @@
-# Design desk 3.11
+# Design desk 3.12
 
 A quiet desk. It adds nothing to a prompt until you tap. What you add sits in your message box as one tag, such as `[Desk: Scope, Fix · This build]`: type your own words after it (a link, a question) and press Enter once. The agent gets your words, with the full checklist beside them. Each tap shows above the prompt box with a × to remove it, rides on your next prompt once, or goes alone with Send now. The Desk On button, top right, switches the whole desk off.
 
@@ -40,7 +40,7 @@ One switch under Build and Fix, Off by default.
 
 ## Tags and the cross-check
 
-Every item the desk sends carries a tag: `B2.4` for Build step 2, item 4, or `F3` for a Fix check. The prompt ends by asking for one line per tag, `B2.4 · done` or `B2.4 · skipped · <why>`. When the turn ends, the desk lists every tag that is missing or skipped. It never blocks, retries or detects anything by itself.
+Every item the desk sends carries a tag: `B2.4` for Build step 2, item 4, or `F3` for a Fix check. The prompt ends with a table the agent fills in: Tag, Step, Check, Status and Note, with the step and the check written out, so you read the result without decoding tags. The desk also still reads the older one-line form, `B2.4 · done`. When the turn ends, the desk lists every tag that is missing or skipped. It never blocks, retries or detects anything by itself.
 
 | Tag | Build step | Role |
 |---|---|---|
