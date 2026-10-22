@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On, PromptSubmitInput } from 'claude-code'
 import { dump } from './dump'
-import { NO_FOLLOWED, ROLES, crossCheck, heavyRoundLine, stepsDoneAfter, followedOf, launchOf, libraryOf, nextRelease, parseNorthStars, shareOf, stagesOf, systemOf } from '../hooks/desk'
+import { NO_FOLLOWED, ROLES, crossCheck, stepsDoneAfter, followedOf, launchOf, libraryOf, nextRelease, parseNorthStars, shareOf, stagesOf, systemOf } from '../hooks/desk'
 import { crabSvg } from '../hooks/crabs'
 
 const BAND = {
@@ -182,8 +182,8 @@ test('quiet: with nothing tapped there is no band, nothing rides, and nothing ev
   await finish($, 'Done.', 't2')
   expect(sent.map(one => one.context ?? [])).toEqual([[], []])
   expect(await shownIn(band)).toBe('')
-  // The one command the desk runs is read-only: git listing its worktrees for the housekeeping flags.
-  expect(runs.map(one => (one as { argv: string[] }).argv.join(' ')).every(cmd => cmd === 'git worktree list --porcelain')).toBe(true)
+  // The desk runs no command at all.
+  expect(runs).toEqual([])
 })
 
 test('off: a desk stored off adds nothing and offers one Turn on; the on desk has no off switch', async ($, on) => {
@@ -563,16 +563,6 @@ test('words: "hand-off" turns hand-off on with the desk closed; an unclear push 
 })
 
 
-test('flags: a long memory index and idle worktrees show as quiet lines', async ($, on) => {
-  world(on, PROJECT, {}, {
-    stats: { 'memory/MEMORY.md': { size: 7_600 }, '/old-tree': { mtimeMs: Date.UTC(2026, 8, 1) } },
-    worktrees: 'worktree /work/app\nHEAD abc\n\nworktree /old-tree\nHEAD def\n',
-  })
-  await start($)
-  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await shownAt(pane, 'flag-0')).toContain('Memory index is 7.4 KB')
-  expect(await shownAt(pane, 'flag-1')).toContain('1 worktree untouched for 2 weeks')
-})
 
 
 // ---------------------------------------------------------------- followed: checklist and system scores
@@ -740,27 +730,6 @@ test('drawings: every SVG carries a description, since the app skips one without
 
 // ---------------------------------------------------------------- heads up: a heavy round
 
-test('heads up: a round at twice the usual tokens says so in plain words; a normal one says nothing', async ($, on) => {
-  expect(heavyRoundLine([{ tokens: 1e6 }, { tokens: 1e6 }])).toBeNull()
-  expect(heavyRoundLine([{ tokens: 1e6 }, { tokens: 1.2e6 }, { tokens: 0.9e6 }, { tokens: 1.5e6 }])).toBeNull()
-  expect(heavyRoundLine([{ tokens: 1e6 }, { tokens: 1.2e6 }, { tokens: 0.9e6 }, { tokens: 3e6 }])).toBe('Last round used 3× your usual tokens. Start a fresh chat for the next idea.')
-  world(on, PROJECT)
-  await start($)
-  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  for (const [i, tokens] of [1_000_000, 1_200_000, 900_000].entries()) {
-    await pane.press({ key: 'queue-scope' })
-    await send($, 'Go')
-    await finish($, 'B2.1 · done', `r${i}`, tokens)
-  }
-  expect(await pane.find({ key: 'heads-up' })).toBeUndefined()
-  expect(await pane.find({ key: 'tracking' })).toBeUndefined()
-  expect(await pane.find({ key: 'setup' })).toBeUndefined()
-  await pane.press({ key: 'queue-scope' })
-  await send($, 'Go')
-  await finish($, 'B2.1 · done', 'r3', 3_000_000)
-  expect(await shownAt(pane, 'heads-up')).toContain('Last round used 3× your usual tokens. Start a fresh chat for the next idea.')
-  await dump('desk-heavy', pane)
-})
 
 test('goals: strategy and objective always show, as Not set yet until written', async ($, on) => {
   world(on, PROJECT)
@@ -768,4 +737,17 @@ test('goals: strategy and objective always show, as Not set yet until written', 
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await shownAt(pane, 'goal-strategy')).toBe('StrategyNot set yet')
   expect(await shownAt(pane, 'goal-objective')).toBe('ObjectiveNot set yet')
+})
+
+test('quiet: no history or token warnings, however many rounds run', async ($, on) => {
+  world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  for (const [i, tokens] of [1_000_000, 1_000_000, 9_000_000].entries()) {
+    await pane.press({ key: 'queue-scope' })
+    await send($, 'Go')
+    await finish($, 'B2.1 · done', `r${i}`, tokens)
+  }
+  expect(await pane.find({ key: 'heads-up' })).toBeUndefined()
+  expect(await shownIn(pane)).not.toContain('tokens')
 })

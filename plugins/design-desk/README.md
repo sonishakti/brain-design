@@ -1,10 +1,10 @@
-# Design desk 3.12
+# Design desk 3.13
 
 A quiet desk. It adds nothing to a prompt until you tap. What you add sits in your message box as one tag, such as `[Desk: Scope, Fix · This build]`: type your own words after it (a link, a question) and press Enter once. The agent gets your words, with the full checklist beside them. Each tap shows above the prompt box with a × to remove it, rides on your next prompt once, or goes alone with Send now. The Desk On button, top right, switches the whole desk off.
 
 ## What it shows, top to bottom
 
-Four filled cards: North stars, Build or Fix, Police, Ready for engineers. North stars (strategy, objective and the two north stars, then the launch when there is one), Build or Fix (two tabs, Select from checklist, the police), and Ready for engineers (the toggle in its header). A Heads up card appears only when something needs you: the last round used twice your usual tokens or more, the chat history is long, the memory file is large, or worktrees sit unused. One look first, detail on tap. Steps are numbered 1 to 6 and only the next one is open. Each step has a mark on its right: a faint ring, an ink ring for the next one, and a green tick with Done once the agent reports every check in it done. A skipped check takes the tick back off. Fix checks sit in three groups (Flows and words, Visual, Quality) that open on tap. Ready for engineers shows one line, with its steps behind Show steps. Strategy and Objective always show, as Not set yet until step 1 writes them. Scores appear after the agent's first report. Tags such as B2.4 and F3 go to the agent but are never shown to you.
+Four filled cards: North stars, Build or Fix, Police, Ready for engineers. North stars (strategy, objective and the two north stars, then the launch when there is one), Build or Fix (two tabs, Select from checklist, the police), and Ready for engineers (the toggle in its header). One look first, detail on tap. Steps are numbered 1 to 6 and only the next one is open. Each step has a mark on its right: a faint ring, an ink ring for the next one, and a green tick with Done once the agent reports every check in it done. A skipped check takes the tick back off. Fix checks sit in three groups (Flows and words, Visual, Quality) that open on tap. Ready for engineers shows one line, with its steps behind Show steps. Strategy and Objective always show, as Not set yet until step 1 writes them. Scores appear after the agent's first report. Tags such as B2.4 and F3 go to the agent but are never shown to you.
 
 | Part | Reads | You can |
 |---|---|---|
@@ -32,11 +32,6 @@ One switch under Build and Fix, Off by default.
 ## Hand-off
 - <each step the hand-off runs>
 ```
-
-**Tracking**, read from the session's own usage: each round's tokens, time from ask to the link, and its largest request (peak context); each idea's cost to approval and how long it waited for review. A design round shows one quiet line on what the skipped checks saved, with numbers once a hand-off has been measured.
-
-**Housekeeping flags**, quiet lines only: history past 150k tokens, a memory index past 5 KB, worktrees untouched for two weeks.
-
 
 ## Tags and the cross-check
 

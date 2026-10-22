@@ -337,21 +337,6 @@ export const followedOf = (before: Followed, expected: Tagged[], missed: Skipped
   return next
 }
 
-// ------------------------------------------------------------------ a heavy round
-
-/**
- * A plain warning when the last round used far more tokens than usual: twice the median of the rounds
- * before it, with at least three to compare. Null otherwise, so the desk says nothing on a normal round.
- */
-export const heavyRoundLine = (rounds: { tokens: number }[]): string | null => {
-  const last = rounds.at(-1)
-  const before = rounds.slice(-11, -1).map(one => one.tokens).filter(n => n > 0).sort((a, b) => a - b)
-  if (last === undefined || last.tokens === 0 || before.length < 3) return null
-  const median = before[Math.floor(before.length / 2)] ?? 0
-  if (median === 0 || last.tokens < median * 2) return null
-  return `Last round used ${Math.round((last.tokens / median) * 10) / 10}× your usual tokens. Start a fresh chat for the next idea.`
-}
-
 // ------------------------------------------------------------------ which Build steps are done
 
 /**
@@ -594,39 +579,7 @@ export const setupBlock = (): Queued => ({
   tags: SETUP_ITEMS.map(one => ({ tag: one.tag, text: one.text })),
 })
 
-// ------------------------------------------------------------------ tracking
-
-/** A request's or a turn's usage, as the engine reports it. */
-export type Usage = { input_tokens: number; output_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number }
-
-/** Every token a turn moved: input, output, and what the cache read and wrote. */
-export const tokensOf = (usage: Usage | null | undefined) =>
-  usage === null || usage === undefined ? 0 : usage.input_tokens + usage.output_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens
-
-/** How much history one request carried: everything it read in. */
-export const contextOf = (usage: Usage | null | undefined) =>
-  usage === null || usage === undefined ? 0 : usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens
-
-/** 3.9M, 96k, 840. */
-export const shortCount = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : `${n}`)
-
-/** 7 min, 2 d 4 h, 40 s. */
-export const shortTime = (ms: number) => {
-  const minutes = Math.round(ms / 60000)
-  if (ms < 60000) return `${Math.max(1, Math.round(ms / 1000))} s`
-  if (minutes < 120) return `${minutes} min`
-  const hours = Math.round(minutes / 60)
-  return hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} d ${hours % 24} h`
-}
-
-/** History past this many tokens: suggest a fresh session. */
-export const HISTORY_LIMIT = 150_000
-
-/** A memory index past this many bytes is too long to load every session. */
-export const MEMORY_LIMIT = 5 * 1024
-
-/** Worktrees untouched this long are flagged. */
-export const IDLE_WORKTREE_MS = 14 * 24 * 60 * 60 * 1000
+// ------------------------------------------------------------------ after a hand-off
 
 /** The lines of an answer that name what still needs an engineer. */
 export const needsEngineer = (answer: string) =>

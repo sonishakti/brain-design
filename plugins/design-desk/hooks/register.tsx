@@ -1,16 +1,13 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Idea, Launch, Mode, NorthStar, Queued, Round, Skipped, Tagged } from '../types'
+import type { Launch, Mode, NorthStar, Queued, Skipped, Tagged } from '../types'
 import type { Followed, Score } from './desk'
 import { crabSvg } from './crabs'
 import type { Mood } from './crabs'
 import {
   ASK_PHASE,
   FILES,
-  HISTORY_LIMIT,
-  IDLE_WORKTREE_MS,
-  MEMORY_LIMIT,
   NO_RULES,
   RULES_FILES,
   SWITCH_LINE,
@@ -18,7 +15,6 @@ import {
   NO_FOLLOWED,
   followedOf,
   libraryOf,
-  heavyRoundLine,
   markerOf,
   stepsDoneAfter,
   ownWords,
@@ -27,7 +23,6 @@ import {
   ROLES,
   STEPS,
   buildBlock,
-  contextOf,
   designPrompt,
   handoffPrompt,
   isHandoffAsk,
@@ -35,9 +30,6 @@ import {
   isWork,
   needsEngineer,
   parsePhaseRules,
-  shortCount,
-  shortTime,
-  tokensOf,
   crossCheck,
   featureName,
   fixBlock,
@@ -67,8 +59,6 @@ const STORE = {
   fixScope: 'v4.fixScope',
   expected: 'v4.expected',
   handoff: 'v4.handoff',
-  rounds: 'v4.rounds',
-  idea: 'v4.idea',
   followed: 'v4.followed',
   stepsDone: 'v4.stepsDone',
 } as const
@@ -87,13 +77,9 @@ const checked = atom({ plugin: 'design-desk', key: 'checked' } as const, {} as R
 const fixScope = atom({ plugin: 'design-desk', key: 'fixScope' } as const, BUILD_SCOPE)
 const expected = atom({ plugin: 'design-desk', key: 'expected' } as const, [] as Tagged[])
 const skipped = atom({ plugin: 'design-desk', key: 'skipped' } as const, [] as Skipped[])
-const NEW_IDEA: Idea = { tokens: 0, designTokens: 0, rounds: 0, lastDesignAt: 0, waitedMs: 0, isHandedOff: false }
 const handoff = atom({ plugin: 'design-desk', key: 'handoff' } as const, false)
 const phaseRules = atom({ plugin: 'design-desk', key: 'phaseRules' } as const, NO_RULES)
-const rounds = atom({ plugin: 'design-desk', key: 'rounds' } as const, [] as Round[])
-const idea = atom({ plugin: 'design-desk', key: 'idea' } as const, NEW_IDEA)
 const engineer = atom({ plugin: 'design-desk', key: 'needsEngineer' } as const, [] as string[])
-const flags = atom({ plugin: 'design-desk', key: 'flags' } as const, [] as string[])
 const stepsDone = atom({ plugin: 'design-desk', key: 'stepsDone' } as const, [] as string[])
 const followed = atom({ plugin: 'design-desk', key: 'followed' } as const, NO_FOLLOWED)
 const library = atom({ plugin: 'design-desk', key: 'library' } as const, '')
@@ -123,8 +109,8 @@ const session = {
   plugin: '',
   brain: '',
   project: '.',
-  /** The round under way: which phase rode on the prompt, when it was sent, and its largest request so far. */
-  round: null as null | { phase: 'design' | 'handoff'; at: number; peak: number },
+  /** The round under way: which phase rode on the prompt. */
+  round: null as null | { phase: 'design' | 'handoff' },
 }
 
 // ------------------------------------------------------------------ state helpers
@@ -144,12 +130,8 @@ const setMode = async ($: EngineInterface, value: Mode) => {
 }
 
 const setHandoff = async ($: EngineInterface, value: boolean) => {
-  // Turning it off after a hand-off starts the next idea.
-  if (!value && (await read($, idea)).isHandedOff) {
-    await update($, idea, () => NEW_IDEA)
-    await keep($, STORE.idea, NEW_IDEA)
-    await update($, engineer, () => [])
-  }
+  // Turning it off starts the next idea: the last hand-off's engineer list goes.
+  if (!value) await update($, engineer, () => [])
   await update($, handoff, () => value)
   await keep($, STORE.handoff, value)
 }
@@ -258,44 +240,6 @@ const loadRules = async ($: EngineInterface) => {
   await update($, phaseRules, () => NO_RULES)
 }
 
-/** Quiet housekeeping flags: a long history, a long memory index, worktrees nobody touched in two weeks. */
-const loadFlags = async ($: EngineInterface) => {
-  const found: string[] = []
-  const last = (await read($, rounds)).at(-1)
-  if (last !== undefined && last.peak > HISTORY_LIMIT) found.push(`History is ${shortCount(last.peak)} tokens · start a fresh session`)
-  const home = await $.env.get('HOME')
-  if (home !== undefined) {
-    const slug = session.project.replace(/[^A-Za-z0-9]/g, '-')
-    try {
-      const memory = await $.fs.stat(`${home}/.claude/projects/${slug}/memory/MEMORY.md`)
-      if (memory.size > MEMORY_LIMIT) found.push(`Memory index is ${(memory.size / 1024).toFixed(1)} KB`)
-    } catch {
-      // No memory index: nothing to flag.
-    }
-  }
-  try {
-    const run = await $.process.run(['git', 'worktree', 'list', '--porcelain'], { cwd: session.project, timeoutMs: 5000 })
-    const paths = run.stdout
-      .split('\n')
-      .filter(line => line.startsWith('worktree '))
-      .map(line => line.slice('worktree '.length))
-      .slice(1)
-    const now = await $.clock.now()
-    let idle = 0
-    for (const path of paths) {
-      try {
-        if (now - (await $.fs.stat(path)).mtimeMs > IDLE_WORKTREE_MS) idle += 1
-      } catch {
-        // A worktree folder that is gone is git's to prune.
-      }
-    }
-    if (idle > 0) found.push(`${idle} ${idle === 1 ? 'worktree' : 'worktrees'} untouched for 2 weeks`)
-  } catch {
-    // Not a git folder: nothing to flag.
-  }
-  await update($, flags, () => found)
-}
-
 /** Reads the work/ files again: the north stars, the next release and every task stage. */
 const loadProject = async ($: EngineInterface) => {
   const at = (file: string) => `${session.project}/${file}`
@@ -333,7 +277,7 @@ const sendOut = async ($: EngineInterface, typed = '') => {
   const phase = isWork(list) || isHandoffAsk(typed) ? (isHandoff ? handoffPrompt(rules) : designPrompt(rules)) : isUnclearPush(typed) ? ASK_PHASE : ''
   const text = promptOf(list, phase, await read($, library))
   if (text === undefined) return undefined
-  session.round = phase === '' || phase === ASK_PHASE ? null : { phase: isHandoff ? 'handoff' : 'design', at: await $.clock.now(), peak: 0 }
+  session.round = phase === '' || phase === ASK_PHASE ? null : { phase: isHandoff ? 'handoff' : 'design' }
   await storeExpected($, tagsOf(list))
   await update($, skipped, () => [])
   await storeQueue($, [], true)
@@ -348,30 +292,11 @@ const sendNow = async ($: EngineInterface) => {
   await $.prompt.submit({ text, asUser: true })
 }
 
-/** A round ends: what it cost, read from the session's own usage, added to the idea under way. */
-const recordRound = async ($: EngineInterface, answer: string, tokens: number, ms: number) => {
+/** A round ends: after a hand-off, what the agent says still needs an engineer. */
+const recordRound = async ($: EngineInterface, answer: string) => {
   const now = session.round
   session.round = null
-  if (now === null) return
-  const round: Round = { at: now.at, phase: now.phase, tokens, ms, peak: now.peak, hasLink: /https?:\/\/\S+/.test(answer) }
-  const list = [...(await read($, rounds)), round].slice(-40)
-  await update($, rounds, () => list)
-  await keep($, STORE.rounds, list)
-  const before = (await read($, idea)).isHandedOff && round.phase === 'design' ? NEW_IDEA : await read($, idea)
-  const next: Idea =
-    round.phase === 'design'
-      ? { ...before, tokens: before.tokens + tokens, designTokens: before.designTokens + tokens, rounds: before.rounds + 1, lastDesignAt: round.at + ms }
-      : {
-          ...before,
-          tokens: before.tokens + tokens,
-          rounds: before.rounds + 1,
-          waitedMs: before.waitedMs === 0 && before.lastDesignAt > 0 ? Math.max(0, round.at - before.lastDesignAt) : before.waitedMs,
-          isHandedOff: true,
-        }
-  await update($, idea, () => next)
-  await keep($, STORE.idea, next)
-  if (round.phase === 'handoff') await update($, engineer, () => needsEngineer(answer))
-  await loadFlags($)
+  if (now?.phase === 'handoff') await update($, engineer, () => needsEngineer(answer))
 }
 
 /** A stored score, kept only where it is a number from 0 to 100. */
@@ -419,10 +344,6 @@ export const register: Register = on => {
     await update($, skipped, () => [])
     await update($, step, () => '')
     await update($, handoff, () => storedFlag)
-    const storedRounds = await $.store.get(STORE.rounds)
-    await update($, rounds, () => (Array.isArray(storedRounds) ? (storedRounds as Round[]).filter(one => one !== null && typeof one === 'object' && typeof one.tokens === 'number').slice(-40) : []))
-    const storedIdea = await $.store.get(STORE.idea)
-    await update($, idea, () => (storedIdea !== null && typeof storedIdea === 'object' && typeof (storedIdea as Idea).tokens === 'number' ? (storedIdea as Idea) : NEW_IDEA))
     const storedDone = await $.store.get(STORE.stepsDone)
     await update($, stepsDone, () => (Array.isArray(storedDone) ? STEPS.map(one => one.id).filter(id => storedDone.includes(id)) : []))
     const storedFollowed = await $.store.get(STORE.followed)
@@ -431,14 +352,12 @@ export const register: Register = on => {
     session.round = null
     await loadProject($)
     await loadRules($)
-    await loadFlags($)
     return next(e)
   })
 
   on('command.run', { command: 'desk' }, async $ => {
     await loadProject($)
     await loadRules($)
-    await loadFlags($)
     await openDesk($)
     return { text: 'Design desk open.' }
   })
@@ -451,20 +370,12 @@ export const register: Register = on => {
     return next({ ...e, text: ownWords(e.text), context: [...(e.context ?? []), text] })
   }).catch(($, e, next) => next(e))
 
-  // The largest request of the round: how much history it carried.
-  on('turn.step', async function* ($, e, next) {
-    const result = yield* next(e)
-    const usage = (result as { usage?: Parameters<typeof contextOf>[0] } | undefined)?.usage
-    if (session.round !== null && (e as { agentId?: string }).agentId === undefined) session.round.peak = Math.max(session.round.peak, contextOf(usage))
-    return result
-  })
-
   // The cross-check: every tag the prompt carried must come back as done; what does not is shown, never acted on.
   on('turn.complete', async ($, e, next) => {
     const answered = await next(e)
     if (e.agentId !== undefined) return answered
     await loadProject($)
-    await recordRound($, e.answer, tokensOf(e.usage), e.durationMs)
+    await recordRound($, e.answer)
     const waiting = await read($, expected)
     if (waiting.length === 0) return answered
     const missed = crossCheck(waiting, e.answer)
@@ -537,9 +448,7 @@ export const register: Register = on => {
     const missed = await read($, skipped)
     const isHandoff = await read($, handoff)
     const rules = await read($, phaseRules)
-    const allRounds = await read($, rounds)
     const forEngineer = await read($, engineer)
-    const quiet = await read($, flags)
     const isQueued = (key: string) => list.some(one => one.key === key)
 
     const crab = (key: string, role: string, mood: Mood) =>
@@ -724,21 +633,11 @@ export const register: Register = on => {
       </Box>
     )
 
-    // ---- One warning when the last round was far heavier than usual; quiet otherwise.
-    const heavy = heavyRoundLine(allRounds)
-
     const engineerLines = forEngineer.slice(0, 4).map((line, i) => (
       <Box key={`engineer-${i}`}>
         <Text dimColor wrap="truncate-end">{`Needs an engineer: ${line}`}</Text>
       </Box>
     ))
-    const flagLines = quiet.map((line, i) => (
-      <Box key={`flag-${i}`} flexDirection="row" gap={1}>
-        <Text color="#B45309">●</Text>
-        <Text dimColor>{line}</Text>
-      </Box>
-    ))
-
     const checkRow = (key: string, tag: string, text: string, isTickedNow: boolean) => (
       <Button key={key} label={`${isTickedNow ? '☑' : '☐'} ${text}`} plain dimColor={!isTickedNow} onPress={() => void toggleItem($, tag, isTickedNow)} />
     )
@@ -860,14 +759,9 @@ export const register: Register = on => {
       </Box>
     )
 
-    const warnings = [
-      ...(heavy === null ? [] : [<Box key="flag-heavy" flexDirection="row" gap={1}><Text color="#B45309">●</Text><Text>{heavy}</Text></Box>]),
-      ...flagLines,
-    ]
     return (
       <Box key="desk" flexDirection="column" gap={1}>
         {section('goals', 'NORTH STARS', [northStars, launchBar === null ? null : sep('sep-launch'), launchBar])}
-        {warnings.length > 0 && section('heads-up', 'HEADS UP', warnings)}
         {section('work', 'BUILD OR FIX', [
           modeRow,
           sep('sep-tabs'),
@@ -927,7 +821,6 @@ const ICONS: Record<string, string> = {
   goals: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
   work: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
   'police-card': '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
-  'heads-up': '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
   handoff: '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/>',
 }
 
