@@ -386,6 +386,8 @@ export const register: Register = on => {
     const done = stepsDoneAfter(await read($, stepsDone), waiting, missed)
     await update($, stepsDone, () => done)
     await keep($, STORE.stepsDone, done)
+    // A step the agent finished folds away, so the list lands collapsed again.
+    if (done.includes(await read($, step))) await update($, step, () => '')
     await storeExpected($, [])
     return answered
   })
@@ -495,6 +497,7 @@ export const register: Register = on => {
 
     const isOpen = await read($, opened)
     const flip = (key: string) => update($, opened, now => ({ ...now, [key]: !now[key] }))
+    const editingStars = isOpen['edit-stars'] === true
     const more = (key: string, open: boolean) => <Button key={key} label={open ? 'Hide' : 'Details'} plain dimColor onPress={() => void flip(key)} />
 
     /** One card: a soft fill that reads in both themes, rounded by a border in the fill's own colour, an eyebrow header, then its body. */
@@ -539,7 +542,8 @@ export const register: Register = on => {
           ))}
         </Box>
         {hasStars ? (
-          <Box key="stars-foot" flexDirection="row" justifyContent="flex-end" alignItems="center">
+          <Box key="stars-foot" flexDirection="row" justifyContent="space-between" alignItems="center">
+            <Button key="edit-stars" label={editingStars ? 'Close' : 'Edit north stars'} plain dimColor onPress={() => void flip('edit-stars')} />
             <Button key="numbers" label={isQueued('numbers') ? 'Check current numbers ✓' : 'Check current numbers'} plain dimColor={!isQueued('numbers')} onPress={() => void addBlock($, numbersBlock(theStars))} />
           </Box>
         ) : (
@@ -648,9 +652,12 @@ export const register: Register = on => {
     // Step 1 is done once the north stars exist, whoever wrote them.
     const finished = theStars.length > 0 ? [...reported, 'stars'] : reported
     const nextStep = STEPS.find(one => !finished.includes(one.id))?.id ?? ''
-    const openStep = chosenStep === '' ? nextStep : chosenStep
-    const buildRows = STEPS.map(one => {
-      const isOpenStep = openStep === one.id
+    // Every checklist starts collapsed; the designer opens the one they want.
+    const openStep = chosenStep === '' || chosenStep === 'none' ? '' : chosenStep
+    // The north stars are set once per project, in its work/northstars.md: once they exist, step 1 leaves the list
+    // and comes back only through Edit north stars, inside the North stars card.
+    const stepRow = (one: (typeof STEPS)[number], number: number, isForcedOpen = false) => {
+      const isOpenStep = isForcedOpen || openStep === one.id
       const block = buildBlock(one, ticks, session.plugin)
       const queued = isQueued(block.key)
       const role = ROLES[one.role]
@@ -659,7 +666,7 @@ export const register: Register = on => {
           <Box key={`step-head-${one.id}`} flexDirection="row" gap={1} alignItems="center" justifyContent="space-between">
             <Box key={`step-who-${one.id}`} flexDirection="row" gap={1} alignItems="center">
               {crab(`crab-${one.id}`, one.role === 'cpo' ? 'cpo' : one.role, queued ? 'work' : 'idle')}
-              <Button key={`open-step-${one.id}`} label={`${one.tag.slice(1)}. ${one.name}`} plain onPress={() => void update($, step, () => (isOpenStep ? 'none' : one.id))} />
+              <Button key={`open-step-${one.id}`} label={`${number}. ${one.name}`} plain onPress={() => void (isForcedOpen ? flip('edit-stars') : update($, step, () => (isOpenStep ? 'none' : one.id)))} />
               <Text dimColor>{role?.name ?? ''}</Text>
             </Box>
             <Box key={`step-state-${one.id}`} flexDirection="row" gap={1} alignItems="center">
@@ -689,7 +696,11 @@ export const register: Register = on => {
           )}
         </Box>
       )
-    })
+    }
+    const listed = hasStars ? STEPS.filter(one => one.id !== 'stars') : STEPS
+    const buildRows = listed.map((one, i) => stepRow(one, i + 1))
+    const starsStep = STEPS.find(one => one.id === 'stars')
+    const starsEditor = hasStars && editingStars && starsStep !== undefined ? stepRow(starsStep, 1, true) : null
 
     // ---- Fix: what to check, then three groups that open on tap, then one filled action.
     const scopes = [BUILD_SCOPE, ...theFeatures]
@@ -761,7 +772,7 @@ export const register: Register = on => {
 
     return (
       <Box key="desk" flexDirection="column" gap={1}>
-        {section('goals', 'NORTH STARS', [northStars, launchBar === null ? null : sep('sep-launch'), launchBar])}
+        {section('goals', 'NORTH STARS', [northStars, starsEditor, launchBar === null ? null : sep('sep-launch'), launchBar])}
         {section('work', 'BUILD OR FIX', [
           modeRow,
           sep('sep-tabs'),
