@@ -590,3 +590,28 @@ export const needsEngineer = (answer: string) =>
 
 /** Whether the queue holds Build or Fix work: the blocks the phase prompt rides with. */
 export const isWork = (queue: Queued[]) => queue.some(block => block.key.startsWith('build|') || block.key.startsWith('fix|') || block.key === 'sendback')
+
+// ------------------------------------------------------------------ Build or Fix from the designer's words
+
+/** Words that mean fixing what exists, and words that mean making something new. Whole words, any case. */
+const FIX_WORDS = /\b(fix(es|ed|ing)?|bugs?|broken|break(s|ing)?|audit|qa|review|polish|wrong|issues?|regressions?|misalign(ed)?|off by|doesn'?t work|not working|compare|drift|clean ?up|tidy|cleanup)\b/gi
+const BUILD_WORDS = /\b(build|create|new|add|make|explore|prototype|idea|concept|from scratch|start|design (a|an|the) new)\b/gi
+
+/**
+ * Which tab the designer's message points to. A fixing word weighs two making words, since "fix the new page"
+ * is a fix; null on a tie or a message too short to tell. The desk's own tag never counts.
+ */
+export const modeOfWords = (text: string): Mode | null => {
+  const words = withoutMarker(text)
+  if (words.trim().length < 4) return null
+  const fix = 2 * (words.match(FIX_WORDS)?.length ?? 0)
+  const build = words.match(BUILD_WORDS)?.length ?? 0
+  return fix > build ? 'fix' : build > fix ? 'build' : null
+}
+
+/** Whether a project opens the desk with every chat: its folder is on the designer's own list, kept by the desk. */
+export const opensHere = (list: unknown, project: string) => Array.isArray(list) && list.includes(project)
+export const withProject = (list: unknown, project: string, isOn: boolean) => {
+  const now = Array.isArray(list) ? list.filter((one): one is string => typeof one === 'string' && one !== project) : []
+  return isOn ? [...now, project] : now
+}

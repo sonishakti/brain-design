@@ -1,4 +1,4 @@
-# Design desk 3.14
+# Design desk 3.15
 
 A quiet desk. It adds nothing to a prompt until you tap. What you add sits in your message box as one tag, such as `[Desk: Scope, Fix · This build]`: type your own words after it (a link, a question) and press Enter once. The agent gets your words, with the full checklist beside them. Each tap shows above the prompt box with a × to remove it, rides on your next prompt once, or goes alone with Send now. The Desk On button, top right, switches the whole desk off.
 
@@ -15,6 +15,14 @@ Four filled cards: North stars, Build or Fix, Police, Ready for engineers. North
 | Fix | the fifteen checks below | Pick This build or a feature, tick what to check, Check. |
 | Skipped | the agent's last reply | See which tags it left out or skipped. Send back, or Dismiss. |
 | Police | | Flag the agent by hand. It audits the last turn and writes a case. |
+
+## Build or Fix picks itself
+
+The Build and Fix tabs head their card as one wide switch, the one in use filled. As you type, the desk reads your words and moves the tab: "fix the header", "audit the calls page" or "polish the empty state" open Fix; "build a new settings page" or "explore an onboarding idea" open Build. A fixing word counts double, so "fix the new page" is a fix. "From your message" shows when your words picked it. Tap a tab yourself and it holds until that message goes; the next message is read again.
+
+## Open with every new chat
+
+The last row, "Open with every new chat here", turns the desk on for this project folder: every new chat in it opens the desk beside the chat, without taking the keyboard. The list of folders lives in the desk's own store on your machine, never in the project, so nothing is added to a team repo. Turn it off on the same row.
 
 ## Ready for engineers
 

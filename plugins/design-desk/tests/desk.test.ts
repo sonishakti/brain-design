@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On, PromptSubmitInput } from 'claude-code'
 import { dump } from './dump'
-import { NO_FOLLOWED, ROLES, crossCheck, stepsDoneAfter, followedOf, launchOf, libraryOf, nextRelease, parseNorthStars, shareOf, stagesOf, systemOf } from '../hooks/desk'
+import { NO_FOLLOWED, ROLES, modeOfWords, withProject, crossCheck, stepsDoneAfter, followedOf, launchOf, libraryOf, nextRelease, parseNorthStars, shareOf, stagesOf, systemOf } from '../hooks/desk'
 import { crabSvg } from '../hooks/crabs'
 
 const BAND = {
@@ -73,7 +73,11 @@ const world = (on: On, files: Record<string, string> = {}, store: Record<string,
     runs.push(e)
     return { value: { exitCode: 0, stdout: extra.worktrees ?? '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
   })
-  on('ui.open', () => ({ value: { isPlaced: true } }) as never)
+  const opens: unknown[] = []
+  on('ui.open', (_$, e) => {
+    opens.push(e)
+    return { value: { isPlaced: true } } as never
+  })
   on('ui.render', ($, e) => {
     const { Box } = $.ui.resolve(e)
     return h(Box, null) as never
@@ -86,7 +90,7 @@ const world = (on: On, files: Record<string, string> = {}, store: Record<string,
     return { text: e.text, context: e.context }
   })
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
-  return { sent, deskSent, store, runs, clock }
+  return { sent, deskSent, store, runs, clock, opens }
 }
 
 const start = ($: Engine) => $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true })
@@ -200,7 +204,7 @@ test('off: a desk stored off adds nothing and offers one Turn on; the on desk ha
   expect(contextOf(sent, 0)).toBe('')
   await pane.press({ key: 'desk-switch' })
   expect(store['v4.isOn']).toBe(true)
-  expect(await shownIn(pane)).toContain('NORTH STARS')
+  expect(await shownIn(pane)).toContain('North stars')
   expect(await pane.find({ key: 'desk-switch' })).toBeUndefined()
 })
 
@@ -506,7 +510,7 @@ test('switch: off by default with its line; on says what it runs; the rules file
   await start($)
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await shownAt(pane, 'phase')).toBe('Off: design only. Skips merge, typecheck and tests.Show steps')
-  expect(await shownAt(pane, 'handoff-head')).toBe('READY FOR ENGINEERSOff')
+  expect(await shownAt(pane, 'handoff-head')).toBe('Ready for engineersOff')
   await pane.press({ key: 'phase-more' })
   const phase = await shownAt(pane, 'phase')
   expect(phase).toContain('Off: design only. Skips merge, typecheck and tests.')
@@ -778,4 +782,55 @@ test('north stars: set once per project, step 1 leaves the list; Edit north star
   expect(contextOf(sent, 0)).toContain('- [B1.1] Name the moment the customer gets value, in one line')
   await pane.press({ key: 'edit-stars' })
   expect(await pane.find({ key: 'check-B1.1' })).toBeUndefined()
+})
+
+// ---------------------------------------------------------------- Build or Fix from the words, and opening by project
+
+test('words pick the tab: fixing words weigh more, a tie or a short message leaves it', () => {
+  expect(modeOfWords('fix the header spacing')).toBe('fix')
+  expect(modeOfWords('fix the new settings page')).toBe('fix')
+  expect(modeOfWords('build a new settings page')).toBe('build')
+  expect(modeOfWords('audit the monitoring screens against shadcn')).toBe('fix')
+  expect(modeOfWords('[Desk: Scope] explore a new onboarding idea')).toBe('build')
+  expect(modeOfWords('ok')).toBeNull()
+  expect(modeOfWords('look at this link')).toBeNull()
+})
+
+test('tabs: the message moves the tab and says so; a tapped tab holds until the message goes', async ($, on) => {
+  const { store } = world(on, PROJECT)
+  await start($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await shownAt(pane, 'mode-hint')).toBe('Make something new')
+  await send($, 'Fix the broken empty state on the calls page')
+  expect(await shownAt(pane, 'mode-hint')).toBe("From your messageCheck what's there")
+  expect(store['v4.mode']).toBe('fix')
+  await dump('desk-tabs-picked', pane)
+  // Tapped Build holds for its own message, even one that reads as a fix.
+  await pane.press({ key: 'mode-build' })
+  expect(await shownAt(pane, 'mode-hint')).toBe('Make something new')
+  await send($, 'and fix the typo too')
+  expect(store['v4.mode']).toBe('build')
+  // The next message follows the words again.
+  await send($, 'audit the header')
+  expect(store['v4.mode']).toBe('fix')
+})
+
+test('open with every new chat: the switch keeps this project on the list, and the list opens the desk', async ($, on) => {
+  const { store, opens } = world(on, PROJECT)
+  await start($)
+  expect(opens).toHaveLength(0)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await shownAt(pane, 'auto-open')).toBe('Open with every new chat hereOff')
+  await pane.press({ key: 'auto-open-switch' })
+  expect(store['v4.autoOpen']).toEqual([ROOT])
+  expect(await shownAt(pane, 'auto-open')).toBe('Open with every new chat hereOn')
+  expect(withProject(['/a', ROOT], ROOT, false)).toEqual(['/a'])
+})
+
+test('open with every new chat: a listed project opens the desk at the start, without the keyboard', async ($, on) => {
+  const { opens } = world(on, PROJECT, { 'v4.autoOpen': [ROOT] })
+  await start($)
+  expect(opens).toHaveLength(1)
+  expect((opens[0] as { id: string; focus?: boolean }).id).toBe('design-desk')
+  expect((opens[0] as { focus?: boolean }).focus).toBeUndefined()
 })

@@ -54,6 +54,10 @@ declare module 'claude-code' {
       library: string
       /** The Build steps the agent reported fully done, in step order. */
       stepsDone: string[]
+      /** Whether the tab in use was picked from the designer's words. */
+      autoMode: boolean
+      /** Whether this project opens the desk with every chat. */
+      autoOpen: boolean
       /** Which details are open in the pane, for this session only. */
       opened: Record<string, boolean>
     }

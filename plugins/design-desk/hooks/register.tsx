@@ -16,6 +16,9 @@ import {
   followedOf,
   libraryOf,
   markerOf,
+  modeOfWords,
+  opensHere,
+  withProject,
   stepsDoneAfter,
   ownWords,
   withoutMarker,
@@ -61,6 +64,8 @@ const STORE = {
   handoff: 'v4.handoff',
   followed: 'v4.followed',
   stepsDone: 'v4.stepsDone',
+  /** The project folders that open the desk with every chat, the designer's own list. */
+  autoOpen: 'v4.autoOpen',
 } as const
 
 const BUILD_SCOPE = 'This build'
@@ -83,6 +88,10 @@ const engineer = atom({ plugin: 'design-desk', key: 'needsEngineer' } as const, 
 const stepsDone = atom({ plugin: 'design-desk', key: 'stepsDone' } as const, [] as string[])
 const followed = atom({ plugin: 'design-desk', key: 'followed' } as const, NO_FOLLOWED)
 const library = atom({ plugin: 'design-desk', key: 'library' } as const, '')
+/** Whether the tab in use was picked from the designer's words, not tapped. */
+const autoMode = atom({ plugin: 'design-desk', key: 'autoMode' } as const, false)
+/** Whether this project opens the desk with every chat. */
+const autoOpen = atom({ plugin: 'design-desk', key: 'autoOpen' } as const, false)
 /** Which details are open: the hand-off details, a Fix group, the round's details. Open for the session only. */
 const opened = atom({ plugin: 'design-desk', key: 'opened' } as const, {} as Record<string, boolean>)
 
@@ -111,6 +120,8 @@ const session = {
   project: '.',
   /** The round under way: which phase rode on the prompt. */
   round: null as null | { phase: 'design' | 'handoff' },
+  /** A tab the designer tapped holds until the message goes; until then their words do not move it. */
+  isModePinned: false,
 }
 
 // ------------------------------------------------------------------ state helpers
@@ -124,9 +135,28 @@ const setOn = async ($: EngineInterface, value: boolean) => {
   await keep($, STORE.isOn, value)
 }
 
-const setMode = async ($: EngineInterface, value: Mode) => {
+const setMode = async ($: EngineInterface, value: Mode, isFromWords = false) => {
   await update($, mode, () => value)
+  await update($, autoMode, () => isFromWords)
   await keep($, STORE.mode, value)
+}
+
+/** A tap on a tab: it holds until the message goes. */
+const tapMode = async ($: EngineInterface, value: Mode) => {
+  session.isModePinned = true
+  await setMode($, value)
+}
+
+/** The designer's words move the tab, unless they tapped one for this message. */
+const followWords = async ($: EngineInterface, text: string) => {
+  if (session.isModePinned || !(await read($, isOn))) return
+  const picked = modeOfWords(text)
+  if (picked !== null && picked !== (await read($, mode))) await setMode($, picked, true)
+}
+
+const setAutoOpen = async ($: EngineInterface, value: boolean) => {
+  await keep($, STORE.autoOpen, withProject(await $.store.get(STORE.autoOpen), session.project, value))
+  await update($, autoOpen, () => value)
 }
 
 const setHandoff = async ($: EngineInterface, value: boolean) => {
@@ -350,9 +380,16 @@ export const register: Register = on => {
     await update($, followed, () => scoresFrom(storedFollowed))
     await update($, engineer, () => [])
     session.round = null
+    session.isModePinned = false
+    await update($, autoMode, () => false)
+    const isAutoOpen = opensHere(await $.store.get(STORE.autoOpen), session.project)
+    await update($, autoOpen, () => isAutoOpen)
     await loadProject($)
     await loadRules($)
-    return next(e)
+    const started = await next(e)
+    // A project on the designer's list opens the desk beside every new chat, without taking the keyboard.
+    if (isAutoOpen) await $.ui.open({ id: PANE, title: 'Design desk' }).catch(() => undefined)
+    return started
   })
 
   on('command.run', { command: 'desk' }, async $ => {
@@ -365,10 +402,23 @@ export const register: Register = on => {
   // The only thing the desk adds to a prompt: the blocks the designer tapped, each visible above the box first.
   on('prompt.submit', async ($, e, next) => {
     if (!FROM_THE_DESIGNER.has(e.origin.kind) || !(await read($, isOn))) return next(e)
+    await followWords($, e.text)
+    session.isModePinned = false
     const text = await sendOut($, e.text)
     if (text === undefined) return next(e)
     return next({ ...e, text: ownWords(e.text), context: [...(e.context ?? []), text] })
   }).catch(($, e, next) => next(e))
+
+  // As the designer types, their words pick the tab: "fix the header" opens Fix, "build a new page" opens Build.
+  on('prompt.edit', async ($, e, next) => {
+    const after = await next(e)
+    try {
+      await followWords($, after.text)
+    } catch {
+      // The tab stays as it was; the edit is never held up.
+    }
+    return after
+  })
 
   // The cross-check: every tag the prompt carried must come back as done; what does not is shown, never acted on.
   on('turn.complete', async ($, e, next) => {
@@ -463,11 +513,6 @@ export const register: Register = on => {
           <Svg source={crabSvg(role, mood, CRAB)} alt={`${ROLES[role]?.name ?? 'Desk'}, ${mood === 'work' ? 'queued' : 'waiting'}`} width={CRAB} height={CRAB} />
         </Box>
       )
-    const label = (key: string, text: string) => (
-      <Text key={key} dimColor>
-        {text}
-      </Text>
-    )
     const lib = await read($, library)
     const scores = await read($, followed)
     const theGoals = await read($, goals)
@@ -500,18 +545,30 @@ export const register: Register = on => {
     const editingStars = isOpen['edit-stars'] === true
     const more = (key: string, open: boolean) => <Button key={key} label={open ? 'Hide' : 'Details'} plain dimColor onPress={() => void flip(key)} />
 
-    /** One card: a soft fill that reads in both themes, rounded by a border in the fill's own colour, an eyebrow header, then its body. */
-    const section = (key: string, title: string, body: unknown, right?: unknown) => (
+    /**
+     * One card, as the app draws its own panels: a soft fill that reads in both themes, rounded by a border in the
+     * fill's colour, a sentence-case title with its icon, then the body. A card whose first row is its own control
+     * (the Build and Fix tabs) passes it as `head` instead of a title.
+     */
+    const section = (key: string, title: string, body: unknown, right?: unknown, head?: unknown) => (
       <Box key={key} flexDirection="column" gap={1} backgroundColor={CARD} borderStyle="round" borderColor={CARD} paddingX={1} paddingY={1}>
-        <Box key={`${key}-head`} flexDirection="row" justifyContent="space-between" alignItems="center">
-          <Box key={`${key}-name`} flexDirection="row" gap={1} alignItems="center">
-            {Svg !== undefined && ICONS[key] !== undefined && <Svg source={iconSvg(ICONS[key] ?? '')} alt={`${title.charAt(0)}${title.slice(1).toLowerCase()} icon`} width={16} height={16} />}
-            {label(`${key}-title`, title)}
+        {head ?? (
+          <Box key={`${key}-head`} flexDirection="row" justifyContent="space-between" alignItems="center">
+            <Box key={`${key}-name`} flexDirection="row" gap={1} alignItems="center">
+              {Svg !== undefined && ICONS[key] !== undefined && <Svg source={iconSvg(ICONS[key] ?? '')} alt={`${title} icon`} width={16} height={16} />}
+              <Text key={`${key}-title`} bold>
+                {title}
+              </Text>
+            </Box>
+            {right ?? null}
           </Box>
-          {right ?? null}
-        </Box>
+        )}
         {body as never}
       </Box>
+    )
+    /** An on and off control in the app's way: filled when on, quiet when off. */
+    const onOff = (key: string, isOnNow: boolean, press: () => void) => (
+      <Button key={key} label={isOnNow ? 'On' : 'Off'} {...(isOnNow ? { variant: 'primary' as const } : { dimColor: true })} onPress={press} />
     )
     const goalLine = (key: string, name: string, text: string, isStrong: boolean) => (
       <Box key={key} flexDirection="row" gap={1}>
@@ -580,11 +637,20 @@ export const register: Register = on => {
 
     // ---- Build or Fix.
     const isBuild = theMode === 'build'
+    const isPicked = await read($, autoMode)
+    const tab = (id: Mode, name: string) => (
+      <Box key={`tab-${id}`} flexDirection="column" width="50%" flexShrink={1} alignItems="stretch">
+        <Button key={`mode-${id}`} label={name} {...(theMode === id ? { variant: 'primary' as const } : { plain: true as const, dimColor: true })} onPress={() => void tapMode($, id)} />
+      </Box>
+    )
     const modeRow = (
-      <Box key="mode" flexDirection="column" gap={0}>
-        <Box key="mode-tabs" flexDirection="row" gap={1} alignItems="center">
-          <Button key="mode-build" label="Build" {...(isBuild ? {} : { plain: true as const, dimColor: true })} onPress={() => void setMode($, 'build')} />
-          <Button key="mode-fix" label="Fix" {...(isBuild ? { plain: true as const, dimColor: true } : {})} onPress={() => void setMode($, 'fix')} />
+      <Box key="mode" flexDirection="column" gap={1}>
+        <Box key="mode-tabs" flexDirection="row" gap={0} alignItems="center" backgroundColor={CARD} borderStyle="round" borderColor={CARD}>
+          {tab('build', 'Build')}
+          {tab('fix', 'Fix')}
+        </Box>
+        <Box key="mode-hint" flexDirection="row" gap={1}>
+          {isPicked && <Text color={CLAY}>From your message</Text>}
           <Text dimColor>{isBuild ? 'Make something new' : "Check what's there"}</Text>
         </Box>
       </Box>
@@ -662,7 +728,7 @@ export const register: Register = on => {
       const queued = isQueued(block.key)
       const role = ROLES[one.role]
       return (
-        <Box key={`step-${one.id}`} flexDirection="column" paddingX={1} {...(isOpenStep ? { borderStyle: 'round', borderColor: 'text' } : {})}>
+        <Box key={`step-${one.id}`} flexDirection="column" paddingX={1} hover={{ backgroundColor: CARD }} {...(isOpenStep ? { borderStyle: 'round', borderColor: 'text' } : {})}>
           <Box key={`step-head-${one.id}`} flexDirection="row" gap={1} alignItems="center" justifyContent="space-between">
             <Box key={`step-who-${one.id}`} flexDirection="row" gap={1} alignItems="center">
               {crab(`crab-${one.id}`, one.role === 'cpo' ? 'cpo' : one.role, queued ? 'work' : 'idle')}
@@ -770,11 +836,21 @@ export const register: Register = on => {
       </Box>
     )
 
+    const isAutoOpen = await read($, autoOpen)
+    const autoOpenRow = (
+      <Box key="auto-open" flexDirection="row" justifyContent="space-between" alignItems="center" paddingX={1}>
+        <Text dimColor>Open with every new chat here</Text>
+        {onOff('auto-open-switch', isAutoOpen, () => void setAutoOpen($, !isAutoOpen))}
+      </Box>
+    )
+
     return (
       <Box key="desk" flexDirection="column" gap={1}>
-        {section('goals', 'NORTH STARS', [northStars, starsEditor, launchBar === null ? null : sep('sep-launch'), launchBar])}
-        {section('work', 'BUILD OR FIX', [
-          modeRow,
+        {section('goals', 'North stars', [northStars, starsEditor, launchBar === null ? null : sep('sep-launch'), launchBar])}
+        {section(
+          'work',
+          'Build or fix',
+          [
           sep('sep-tabs'),
           followedRow,
           <Text key="pick" bold>
@@ -788,9 +864,13 @@ export const register: Register = on => {
             fixArea
           ),
           skippedCard,
-        ])}
-        {section('police-card', 'POLICE', [policeRow])}
-        {section('handoff', 'READY FOR ENGINEERS', [switchRow, ...(engineerLines.length > 0 ? [sep('sep-engineer'), ...engineerLines] : [])], <Button key="phase-switch" label={isHandoff ? 'On' : 'Off'} dimColor={!isHandoff} onPress={() => void setHandoff($, !isHandoff)} />)}
+          ],
+          undefined,
+          modeRow,
+        )}
+        {section('police-card', 'Police', [policeRow])}
+        {section('handoff', 'Ready for engineers', [switchRow, ...(engineerLines.length > 0 ? [sep('sep-engineer'), ...engineerLines] : [])], onOff('phase-switch', isHandoff, () => void setHandoff($, !isHandoff)))}
+        {autoOpenRow}
       </Box>
     )
   })
