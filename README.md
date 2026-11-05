@@ -10,6 +10,7 @@ Everything I have taught AI agents about how I design, in one place, so no agent
 - `evals/` holds test cases that check whether an agent follows the rules. See `evals/README.md`.
 - `projects/` holds pointer files for project-specific knowledge, which stays out of the portable rules. Copy `projects/example.md`; your own project files are ignored by git.
 - `plugins/design-desk/` is the design desk mod for Claude Code: north stars, launch, tagged Build and Fix checklists, and the Ready for engineers switch.
+- `kits/` holds brand-agnostic tools for running a design system program inside a product's repository: the orchestration playbook and program templates, a DESIGN.md template, the drift catcher (static lint with a baseline ratchet, Claude Code hooks, an LLM judge's prompt) and the design branch guard. See `kits/README.md`.
 
 ## Start on a new laptop
 
@@ -21,6 +22,8 @@ git clone https://github.com/<owner>/design-brain.git ~/design-brain
 ```
 
 The script loads the design desk mod from the clone, links the skills into `~/.claude/skills`, turns on the privacy guard, and adds one line to `~/.claude/CLAUDE.md` so every project reads the brain's rules. It backs up both settings files first and is safe to run twice.
+
+For Codex too, and for design system programs, run `~/design-brain/bootstrap.sh` instead: it runs `install.sh`, links the skills into `~/.agents/skills` for Codex, adds the brain's pointers to `~/.codex/AGENTS.md`, and adds one line pointing at `kits/README.md` to `~/.claude/CLAUDE.md`. Add `--hooks` for the design-drift hooks, or `--guard <repository> <config>` for the design branch guard.
 
 Open Claude Code in any project and type `/desk`. Check it works: the pane opens with two placeholder north stars, and Build lists six steps. To give it your own goals and launch, add `work/northstars.md` and the `work/` files described in `plugins/design-desk/README.md`.
 

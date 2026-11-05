@@ -1,0 +1,20 @@
+{
+  "$comment": "design-drift config. Put it beside drift.mjs in the repository. Paths are repository-relative. Severity: error blocks a push when new; warn reports on every edit; info is inventory; off disables.",
+  "roots": ["src"],
+  "include": ["src/**/*.{ts,tsx,css}"],
+  "exclude": ["**/*.test.{ts,tsx}", "**/*.stories.{ts,tsx}"],
+  "tokenSources": ["src/styles/tokens.css"],
+  "primitivePrefixes": ["--palette-"],
+  "areaPattern": "^src/(features/[^/]+|[^/]+)",
+  "rulesDoc": "DESIGN.md, Rules for agents and drift",
+  "owners": {},
+  "allow": [
+    { "file": "src/legacy/old-banner.tsx", "rule": "raw-colour", "reason": "owner, 1 Jan 2026: the old banner keeps its brand colour until it is rebuilt" }
+  ],
+  "baseline": "docs/design/drift/baseline.json",
+  "changedBase": "origin/main",
+  "push": { "failOn": "error", "branch": "design/sandbox" },
+  "spacing": { "allowedSteps": [0, 1, 2, 3, 4, 5, 6, 8] },
+  "type": { "allowedSizes": ["xs", "sm", "base", "lg", "xl", "2xl"], "allowedWeights": ["normal", "medium", "semibold"] },
+  "rules": { "shadow": { "severity": "warn" } }
+}

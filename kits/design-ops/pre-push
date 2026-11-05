@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Design branch guard (brand-agnostic). Reads its rules from the file that `git config design-ops.config`
+# names (a path inside the repository), so one installed hook serves every worktree.
+# What it enforces: design pushes to one branch only; other teams' branches are never pushed; a hand-off
+# branch starts from the upstream and carries picked features, never the whole design branch; our commits
+# touch only allow-listed paths; and, when DRIFT_CHECK is set, no new drift errors.
+set -uo pipefail
+root="$(git rev-parse --show-toplevel)"
+conf="$(git config --get design-ops.config || true)"
+if [[ -z "$conf" || ! -f "$root/$conf" ]]; then
+  echo "pre-push: no design-ops config in this checkout (git config design-ops.config <path>); guard off." >&2
+  exit 0
+fi
+# shellcheck disable=SC1090
+source "$root/$conf"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+stop() {
+  echo "pre-push: BLOCKED. $1" >&2
+  echo "  Design work goes to $DESIGN_BRANCH: git fetch origin && git merge origin/$DESIGN_BRANCH && git push origin HEAD:$DESIGN_BRANCH" >&2
+  exit 1
+}
+while read -r _local_ref local_sha remote_ref remote_sha; do
+  [[ "$local_sha" =~ ^0+$ ]] && stop "Deleting $remote_ref needs the owner's word; delete it on the host."
+  since=""; [[ "$remote_sha" =~ ^0+$ ]] || since="$remote_sha"
+  branch="${remote_ref#refs/heads/}"
+  for blocked in ${BLOCKED_BRANCHES:-}; do
+    [[ "$branch" == "$blocked" ]] && stop "$branch belongs to another team. Open a hand-off PR into ${UPSTREAM_BRANCH:-it} instead."
+  done
+  if [[ "$branch" == "$DESIGN_BRANCH" ]]; then
+    "$here/scope-guard.sh" "$local_sha" "$since" || exit 1
+    if [[ -n "${DRIFT_CHECK:-}" ]]; then
+      (cd "$root" && eval "${DRIFT_CHECK//\{sha\}/$local_sha}") || stop "The drift check found new errors (listed above)."
+    fi
+  elif [[ -n "${HANDOFF_PREFIX:-}" && "$branch" == "$HANDOFF_PREFIX"* ]]; then
+    git merge-base --is-ancestor "origin/$DESIGN_BRANCH" "$local_sha" 2>/dev/null &&
+      stop "This hand-off contains the whole design branch. Cut it from origin/$UPSTREAM_BRANCH and cherry-pick only the picked features."
+    git merge-base --is-ancestor "origin/$UPSTREAM_BRANCH" "$local_sha" 2>/dev/null ||
+      stop "A hand-off starts from the latest origin/$UPSTREAM_BRANCH: fetch it, then rebase or merge."
+    "$here/scope-guard.sh" "$local_sha" "$since" || exit 1
+  elif [[ -n "${DESIGN_PREFIX:-}" && "$branch" == "$DESIGN_PREFIX"* ]]; then
+    stop "One design branch only: $branch would be a second one and a second review link."
+  fi
+done
+exit 0

@@ -1,0 +1,11 @@
+# design-ops guard config, sourced by bash. Keep it in the repository and point git at it once:
+#   git config design-ops.config <path inside the repository>
+DESIGN_BRANCH="design/sandbox"       # the one branch design pushes to
+DESIGN_PREFIX="design/"              # any other branch with this prefix is refused
+UPSTREAM_BRANCH="staging"            # engineering's source of truth; hand-offs start here
+HANDOFF_PREFIX="handoff/"            # hand-off branches carry picked features on top of the upstream
+BLOCKED_BRANCHES="main staging"      # branches design never pushes
+AUTHOR_EMAILS="designer@example.com" # whose commits the scope guard checks, space-separated
+SCOPE_ALLOW="docs/design/ds/ops/guard/scope-allow.txt"  # one bash glob per line
+# Optional drift step: {sha} is the commit being pushed.
+DRIFT_CHECK='node docs/design/ds/tools/drift/drift.mjs --ref {sha} --ratchet --fail-on error'
