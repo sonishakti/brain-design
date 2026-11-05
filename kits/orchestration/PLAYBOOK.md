@@ -23,7 +23,10 @@ docs/design/ds/LEAD.md         a fresh lead's brief
 docs/design/ds/decisions/      one file per decision (locked, proposed, superseded)
 docs/design/ds/<topic>/RESUME.md   each topic's state, decisions, open questions, next step
 docs/design/ds/tools/drift/    the drift kit and its config
+docs/design/ds/CHANGELOG.md    one version line for the whole system, dated entries by type
 ```
+
+Phase order that worked: 1 spacing and layout; 2 type and icons; 3 colour, themes and gradients, with shape and depth; 4 components, AI and voice patterns, data viz; 5 illustration, halftones, motion. Topics that share a pipeline (icons and illustrations share one SVG set) record who owns it as a decision on day one.
 
 Templates for each are in `templates/`; the spec template is `../design-md/DESIGN.template.md`.
 

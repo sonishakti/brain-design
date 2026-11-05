@@ -118,7 +118,22 @@ Owner: ops.
 
 **Changing this spec.** A phase pick lands in one commit: the decision file, the section here, the token change, and the matching block of the drift config with a rewritten baseline.
 
-**The drift catcher.** Six layers, cheapest first: static lint on every edit and push; a runtime scan per route; screenshot baselines; an LLM judge; an upstream check when engineering pushes; a design-file check when tokens lock.
+### Token architecture
+
+| Tier | Holds | Named like | Read by |
+| --- | --- | --- | --- |
+| Foundation | Raw scales: hue steps, spacing, type, radii, durations | `blue-700`, `space-4` | The semantic tier only |
+| Semantic | Roles by property, with a size hint (`-small`, `-large`) or strength hint (`-subtle`, `-heavy`) only where values differ | `foreground-error-small` | Components |
+| Component | States of one component | `button-primary-idle`, `button-primary-hover` | That component |
+
+- One source per tier (DTCG JSON) generates the CSS variables and this file's front matter; generated files are never edited by hand.
+- The data-viz and highlight palettes stand apart from the interface palette.
+- One SVG-only asset set for icons and illustrations, with one generator and one owner.
+- One version line and a dated changelog by type for the whole system; never one versioned package per component.
+- Review every token and component on mock data; run visual regression over the same states; map design-file components to code.
+- Not in UI code: auth, tenant or telemetry logic.
+
+**The drift catcher.** Seven layers, cheapest first: static lint on every edit and push; a runtime scan per route; screenshot baselines; an LLM judge; an upstream check when engineering pushes; a design-file check when tokens lock; accessibility (contrast, focus rings, target sizes, reduced motion).
 
 | Severity | Rules | On an edit | On a push |
 | --- | --- | --- | --- |

@@ -51,6 +51,7 @@ export const RULES = {
   "css-raw-radius": { severity: "warn", owner: "ds-surface", hint: "use a radius token" },
   "arbitrary-size": { severity: "info", owner: "ds-spacing", hint: "a raw width or height; fine for a measured layout, else a layout token" },
   "css-raw-size": { severity: "info", owner: "ds-spacing", hint: "a raw width or height; fine for a measured layout, else a layout token" },
+  "reduced-motion": { severity: "warn", owner: "ds-motion", hint: "every animation needs a still form: motion-reduce:animate-none, motion-safe:, or a prefers-reduced-motion block" },
   "local-token": { severity: "info", owner: "ds-ops", hint: "a custom property defined outside the token layer" },
   "arbitrary-other": { severity: "info", owner: "ds-ops", hint: "an arbitrary value; check a token or utility does not already exist" },
 }
@@ -188,7 +189,11 @@ export function segment(text, lang) {
   let i = 0
   let prev = "" // last significant code character, to tell a regex from a division
   const blank = (from, to) => { for (let k = from; k < to; k++) if (code[k] !== "\n") code[k] = " " }
-  const keep = (from, to) => { for (let k = from; k < to; k++) strings[k] = text[k] }
+  const spans = [] // [from, to) of every string chunk, for rules that read one class list at a time
+  const keep = (from, to) => {
+    for (let k = from; k < to; k++) strings[k] = text[k]
+    if (to > from) spans.push([from, to])
+  }
   const readString = (quote, from) => {
     let k = from
     while (k < n && text[k] !== quote) {
@@ -277,7 +282,7 @@ export function segment(text, lang) {
     if (!/\s/.test(c)) prev = c
     i++
   }
-  return { code: code.join(""), strings: strings.join(""), comments }
+  return { code: code.join(""), strings: strings.join(""), comments, spans }
 }
 
 function lineIndex(text) {
@@ -299,8 +304,9 @@ function lineIndex(text) {
 export function lintSource(config, path, text) {
   const isCss = path.endsWith(".css")
   const lang = isCss ? "css" : "js"
-  const { code, strings, comments } = segment(text, lang)
+  const { code, strings, comments, spans } = segment(text, lang)
   const lineOf = lineIndex(text)
+  const spanOf = (offset) => spans.find(([from, to]) => offset >= from && offset < to)
   const tokenSource = config.tokenSourceRes.some((re) => re.test(path))
   const found = []
   const add = (rule, offset, match, note) => {
@@ -341,6 +347,23 @@ export function lintSource(config, path, text) {
     if (value.startsWith("#") || COLOUR_FN.test(value)) add("arbitrary-colour", m.index, m[0])
     else add("arbitrary-other", m.index, m[0])
   })
+
+  // Accessibility (drift layer g, static part): every animation has a still form.
+  if (isCss) {
+    if (/@keyframes|(?<![\w-])animation(?:-name)?\s*:/.test(code) && !/prefers-reduced-motion/.test(code)) {
+      each(/(?<![\w-])animation(?:-name)?\s*:\s*([^;{}]+)/g, code, (m) => {
+        if (m[1].trim() !== "none") add("reduced-motion", m.index, `animation: ${m[1].trim()}`)
+      })
+    }
+  } else {
+    each(new RegExp(`${B}(motion-safe:|motion-reduce:)?animate-(?!none\\b)([a-z][\\w-]*)${E}`, "g"), strings, (m) => {
+      if (m[1]) return
+      const span = spanOf(m.index)
+      const list = span ? text.slice(span[0], span[1]) : ""
+      if (/motion-reduce:animate-none|motion-reduce:hidden/.test(list)) return
+      add("reduced-motion", m.index, m[0])
+    })
+  }
 
   // Colour literals: strings in TS/TSX, declarations in CSS.
   if (!(tokenSource && !isCss)) {

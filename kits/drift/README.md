@@ -1,6 +1,6 @@
 # Drift kit
 
-Catches design drift in a Tailwind v4 and React codebase in layers, cheapest first, and sorts each new finding into a fix or a spec change. Copy `drift.mjs`, `hook.mjs` and `judge.md` into the repository unchanged (the project's copy is what its agents and CI run), then write the project's `drift.config.json` from `drift.config.example.json`.
+Catches design drift in a Tailwind v4 and React codebase in seven layers, cheapest first, and sorts each new finding into a fix or a spec change. Copy `drift.mjs`, `hook.mjs` and `judge.md` into the repository unchanged (the project's copy is what its agents and CI run), then write the project's `drift.config.json` from `drift.config.example.json`.
 
 ## Install in a repository
 
@@ -22,7 +22,8 @@ Catches design drift in a Tailwind v4 and React codebase in layers, cheapest fir
 | c. Screenshot baselines | Visual change per route and state | Playwright `toHaveScreenshot`, before a hand-off |
 | d. LLM judge (`judge.md`) | Accidental or intentional, with the owner's words | After a or b find something new; advisory |
 | e. Upstream check | Drift the engineering branch brings in | `--ref origin/<upstream> --ratchet --baseline-ref worktree --fail-on never` |
-| f. Design-file check | Design-tool variables against code tokens | When a phase locks its tokens |
+| f. Design-file check | Design-tool variables against code tokens; components through code mapping (Code Connect) | When a phase locks its tokens or components |
+| g. Accessibility | Contrast of token pairs in both themes, focus rings, 24 px targets, a still form for every animation (rule `reduced-motion`) | Static part on every edit; the rest with the runtime scan |
 
 ## Rules of the ratchet
 
