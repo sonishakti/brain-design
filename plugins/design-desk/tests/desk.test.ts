@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On, PromptSubmitInput } from 'claude-code'
 import { dump } from './dump'
-import { NO_FOLLOWED, ROLES, modeOfWords, withProject, crossCheck, stepsDoneAfter, followedOf, launchOf, libraryOf, nextRelease, parseNorthStars, shareOf, stagesOf, systemOf } from '../hooks/desk'
+import { NO_FOLLOWED, ROLES, isQaAsk, modeOfWords, withProject, crossCheck, stepsDoneAfter, followedOf, launchOf, libraryOf, nextRelease, parseNorthStars, shareOf, stagesOf, systemOf } from '../hooks/desk'
 import { crabSvg } from '../hooks/crabs'
 
 const BAND = {
@@ -833,4 +833,17 @@ test('open with every new chat: a listed project opens the desk at the start, wi
   expect(opens).toHaveLength(1)
   expect((opens[0] as { id: string; focus?: boolean }).id).toBe('design-desk')
   expect((opens[0] as { focus?: boolean }).focus).toBeUndefined()
+})
+
+test('QA template: a QA or audit ask carries the blank template; other asks do not', async ($, on) => {
+  const { sent } = world(on, PROJECT)
+  await start($)
+  expect(isQaAsk('run the FE vs design QA for the agents page')).toBe(true)
+  expect(isQaAsk('audit the header')).toBe(true)
+  expect(isQaAsk('build a new settings page')).toBe(false)
+  await send($, 'run the FE vs design QA for the agents page')
+  expect(contextOf(sent, 0)).toContain('templates/qa-deliverable.html')
+  expect(sent[0]?.text).toBe('run the FE vs design QA for the agents page')
+  await send($, 'build a new settings page')
+  expect(contextOf(sent, 1)).not.toContain('qa-deliverable')
 })

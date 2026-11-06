@@ -17,6 +17,8 @@ import {
   libraryOf,
   markerOf,
   modeOfWords,
+  isQaAsk,
+  qaTemplateLine,
   opensHere,
   withProject,
   stepsDoneAfter,
@@ -399,14 +401,17 @@ export const register: Register = on => {
     return { text: 'Design desk open.' }
   })
 
-  // The only thing the desk adds to a prompt: the blocks the designer tapped, each visible above the box first.
+  // What the desk adds to a prompt: the blocks the designer tapped, each visible above the box first, and the
+  // blank QA template whenever the words ask for QA or an audit.
   on('prompt.submit', async ($, e, next) => {
     if (!FROM_THE_DESIGNER.has(e.origin.kind) || !(await read($, isOn))) return next(e)
     await followWords($, e.text)
     session.isModePinned = false
     const text = await sendOut($, e.text)
-    if (text === undefined) return next(e)
-    return next({ ...e, text: ownWords(e.text), context: [...(e.context ?? []), text] })
+    const qa = isQaAsk(e.text) ? qaTemplateLine(session.plugin) : undefined
+    const added = [text, qa].filter((one): one is string => one !== undefined)
+    if (added.length === 0) return next(e)
+    return next({ ...e, text: text === undefined ? e.text : ownWords(e.text), context: [...(e.context ?? []), ...added] })
   }).catch(($, e, next) => next(e))
 
   // As the designer types, their words pick the tab: "fix the header" opens Fix, "build a new page" opens Build.

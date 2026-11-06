@@ -615,3 +615,10 @@ export const withProject = (list: unknown, project: string, isOn: boolean) => {
   const now = Array.isArray(list) ? list.filter((one): one is string => typeof one === 'string' && one !== project) : []
   return isOn ? [...now, project] : now
 }
+
+/** The blank QA deliverable page: a run that makes one copies it and fills it, keeping its format. */
+export const QA_TEMPLATE = 'templates/qa-deliverable.html'
+const QA_WORDS = /\b(qa|audit|fe vs design|design vs fe|front-?end versus design)\b/i
+export const isQaAsk = (text: string) => QA_WORDS.test(withoutMarker(text))
+export const qaTemplateLine = (plugin: string) =>
+  `If this makes a QA deliverable page, start from the blank template ${plugin}/${QA_TEMPLATE}: copy it, add one row per issue, and keep its title line, columns, fields, classes, tags and styles exactly. Replace every {{...}} placeholder and leave none.`
