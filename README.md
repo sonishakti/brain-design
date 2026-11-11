@@ -6,6 +6,7 @@ Everything I have taught AI agents about how I design, in one place, so no agent
 
 - `AGENTS.md` is the constitution: numbered rules (R1, R2, ...) with a short reason each. Read this first.
 - `skills/<name>/SKILL.md` holds one repeatable procedure per folder, each with a trigger, steps and a "done when" list.
+- `skills/ss-design-explorations-viewer/` is the one viewer for design variations: copy its `viewer.css` and `viewer.js` unchanged and write only the data file. MIT.
 - `decisions/` records each owner ruling: the quote, the reason, what it overrides, and whether it is still active.
 - `evals/` holds test cases that check whether an agent follows the rules. See `evals/README.md`.
 - `projects/` holds pointer files for project-specific knowledge, which stays out of the portable rules. Copy `projects/example.md`; your own project files are ignored by git.
