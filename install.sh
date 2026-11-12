@@ -1,9 +1,12 @@
 #!/bin/sh
 # Plugs the design brain into Claude Code on this machine. Safe to run twice.
+#   ./install.sh                    everything below
+#   ./install.sh --no-third-party   skip step 3
 #   1. Loads the design desk mod from this folder (CLAUDE_CODE_PLUGIN_DIRS in ~/.claude/settings.json).
-#   2. Links the brain's skills into ~/.claude/skills.
-#   3. Turns on the privacy guard that checks every push.
-#   4. Adds one line to ~/.claude/CLAUDE.md so every project reads the brain's rules.
+#   2. Links the brain's own skills into ~/.claude/skills.
+#   3. Installs the third-party skills in skills/third-party.tsv from their source (npx skills add); never copies them.
+#   4. Turns on the privacy guard that checks every push.
+#   5. Adds the brain to ~/.claude/CLAUDE.md: imports rules/deliverables.md and points at AGENTS.md, for every project.
 # It backs up settings.json and CLAUDE.md first, and changes nothing else.
 set -e
 BRAIN="$(cd "$(dirname "$0")" && pwd)"
@@ -25,6 +28,9 @@ with open(path, 'w') as f:
 print('Design desk added to', path)
 PY
 
+THIRD=1
+for arg in "$@"; do [ "$arg" = "--no-third-party" ] && THIRD=0; done
+
 for skill in "$BRAIN"/skills/*/; do
   name="$(basename "$skill")"
   if [ -e "$HOME/.claude/skills/$name" ] && [ ! -L "$HOME/.claude/skills/$name" ]; then
@@ -35,6 +41,22 @@ for skill in "$BRAIN"/skills/*/; do
 done
 echo "Skills linked into $HOME/.claude/skills"
 
+# Third-party skills, installed from their source. A failure is reported, never fatal.
+if [ "$THIRD" = 1 ] && command -v npx >/dev/null 2>&1; then
+  grep -v -E '^(#|$)' "$BRAIN/skills/third-party.tsv" | while IFS="$(printf '\t')" read -r source names; do
+    missing=""
+    for n in $names; do [ -e "$HOME/.claude/skills/$n" ] || missing="$missing $n"; done
+    [ -z "$missing" ] && continue
+    if [ "$source" = "unknown" ]; then echo "No recorded source, install by hand:$missing"; continue; fi
+    flags=""; for n in $missing; do flags="$flags -s $n"; done
+    npx -y skills add "$source" -g -a claude-code -y $flags >/dev/null 2>&1 \
+      && echo "Installed from $source:$missing" \
+      || echo "Could not install from $source:$missing (run: npx skills add $source -g -a claude-code$flags)"
+  done
+elif [ "$THIRD" = 1 ]; then
+  echo "npx not found: third-party skills skipped (list in skills/third-party.tsv)"
+fi
+
 # The privacy guard: a check before every push, and a private word list that never leaves this machine.
 git -C "$BRAIN" config core.hooksPath .githooks
 if [ ! -f "$BRAIN/.private-words" ]; then
@@ -42,14 +64,19 @@ if [ ! -f "$BRAIN/.private-words" ]; then
   echo "Created $BRAIN/.private-words: add your private names to it"
 fi
 echo "Privacy guard on: every push is checked first"
-# The brain's rules, for every project: one line in the user's own instructions, added once.
+# The brain's rules, for every project: the deliverable formats imported, AGENTS.md read before design work.
 GLOBAL="$HOME/.claude/CLAUDE.md"
+IMPORT="@$(printf '%s' "$BRAIN" | sed 's/ /\\ /g')/rules/deliverables.md"
 LINE="Design rules: read $BRAIN/AGENTS.md before any design or UI work, and use the skills in $BRAIN/skills/ when one matches the task."
-if [ -f "$GLOBAL" ] && grep -q "$BRAIN/AGENTS.md" "$GLOBAL"; then
+if [ -f "$GLOBAL" ] && grep -q "rules/deliverables.md" "$GLOBAL"; then
   echo "Brain rules already in $GLOBAL"
 else
   [ -f "$GLOBAL" ] && cp "$GLOBAL" "$GLOBAL.bak-design-brain"
-  printf '\n## Design brain\n\n%s\n' "$LINE" >> "$GLOBAL"
+  if [ -f "$GLOBAL" ] && grep -q "$BRAIN/AGENTS.md" "$GLOBAL"; then
+    printf '\n%s\n' "$IMPORT" >> "$GLOBAL"
+  else
+    printf '\n## Design brain\n\n%s\n%s\n' "$IMPORT" "$LINE" >> "$GLOBAL"
+  fi
   echo "Brain rules added to $GLOBAL"
 fi
 echo

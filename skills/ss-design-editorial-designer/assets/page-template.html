@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page title, the idea in eight words</title>
+<!-- Replace the fonts with the host project's; Google Fonts is the only external host a Claude artifact allows. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: folds on a 12-column grid, each with one L block, M supports and S accents; a strong left edge for F-pattern scanning. Three type sizes with one job each. Tokens below are placeholders: replace them with the host project's palette, ramp and spacing. */
+:root {
+  --bg: #f7f8f9; --panel: #ffffff; --ink: #15191e; --ink-2: #4b5560; --line: #d9dee3;
+  --accent: #2456a6; --accent-bg: #e7eef9; --ok-bg: #e5f3ea; --ok: #1d6b3a; --warn-bg: #fbeede; --warn: #8a4b0b;
+  --font: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif; --mono: "IBM Plex Mono", "SF Mono", Menlo, Consolas, monospace;
+  --l: 40px; --m: 24px; --s: 16px; --xs: 13px;           /* three sizes with one job each (display, section, body) plus the label size; nothing else */
+  --gap: 20px; --fold-gap: 88px; --radius: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1215; --panel: #161a1f; --ink: #e8ebee; --ink-2: #a3acb6; --line: #2a3139;
+    --accent: #8fb3ea; --accent-bg: #1b2a44; --ok-bg: #16301f; --ok: #8fd0a6; --warn-bg: #3a2a14; --warn: #f0c384; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1215; --panel: #161a1f; --ink: #e8ebee; --ink-2: #a3acb6; --line: #2a3139;
+  --accent: #8fb3ea; --accent-bg: #1b2a44; --ok-bg: #16301f; --ok: #8fd0a6; --warn-bg: #3a2a14; --warn: #f0c384; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font); font-size: var(--s); line-height: 1.5; margin: 0; padding-inline: 20px; padding-block: 48px 72px; }
+main { max-width: 1040px; margin: 0 auto; display: grid; gap: var(--fold-gap); }
+
+/* One fold: a 12-column grid. Give each child a span class. */
+.fold { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap); align-items: start; }
+.fold > * { min-width: 0; }
+.span12 { grid-column: span 12; } .span8 { grid-column: span 8; } .span6 { grid-column: span 6; } .span4 { grid-column: span 4; } .span3 { grid-column: span 3; }
+
+/* Type: three sizes, one job each. */
+h1 { font-size: var(--l); line-height: 1.1; font-weight: 600; letter-spacing: -0.015em; margin: 0; text-wrap: balance; }
+h2 { font-size: var(--m); line-height: 1.3; font-weight: 600; margin: 0; text-wrap: balance; }
+h3 { font-size: var(--s); font-weight: 600; margin: 0; }
+p { margin: 0; }
+.eyebrow { font-family: var(--mono); font-size: var(--xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); font-weight: 500; }
+.lede { font-size: var(--s); line-height: 1.45; color: var(--ink-2); max-width: 36ch; }
+.pattern { font-size: var(--m); line-height: 1.25; font-weight: 600; letter-spacing: -0.01em; max-width: 24ch; text-wrap: balance; }
+.head { display: grid; gap: 14px; }
+.muted { color: var(--ink-2); }
+
+/* Blocks. */
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; display: grid; gap: 8px; }
+.card.l { padding: 24px 26px; gap: 12px; }
+.card.l p { font-size: var(--s); line-height: 1.45; max-width: 40ch; }
+.call { border-color: var(--accent); background: var(--accent-bg); }   /* the one accent of fold one */
+.call .eyebrow { color: var(--accent); }
+.stat { display: grid; gap: 2px; padding: 14px 16px; }
+.stat .n { font-family: var(--mono); font-size: var(--m); font-weight: 500; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.stat .t { font-size: var(--xs); color: var(--ink-2); }
+.verdict { font-family: var(--mono); font-size: var(--xs); letter-spacing: 0.06em; text-transform: uppercase; font-weight: 500; padding: 2px 8px; border-radius: 999px; width: fit-content; }
+.no { background: var(--warn-bg); color: var(--warn); } .bridge { background: var(--accent-bg); color: var(--accent); } .yes { background: var(--ok-bg); color: var(--ok); }
+.pick { border-color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok); }  /* the one accent of an options fold */
+
+/* Lists: at most five items; bold lead words; numbers only for a real sequence. */
+ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+ul li { padding-left: 14px; border-left: 2px solid var(--line); }
+ol { margin: 0; padding-left: 22px; display: grid; gap: 10px; }
+ol li::marker { font-family: var(--mono); color: var(--ink-2); font-size: var(--xs); }
+.who { display: grid; gap: 6px; } .who p { font-size: var(--xs); }
+
+/* Exhibits. */
+figure { margin: 0; display: grid; gap: 8px; }
+figure img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+figcaption { font-size: var(--xs); color: var(--ink-2); }
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+table { border-collapse: collapse; width: 100%; font-size: var(--xs); }
+th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+th { font-family: var(--mono); font-size: var(--xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); font-weight: 500; background: var(--bg); }
+tr:last-child td { border-bottom: 0; }
+
+a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+footer { display: grid; gap: 8px; font-size: var(--xs); color: var(--ink-2); border-top: 1px solid var(--line); padding-top: 18px; }
+footer .links { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+@media (max-width: 760px) { .span8, .span6, .span4, .span3 { grid-column: span 12; } :root { --l: 30px; --fold-gap: 64px; } }
+</style>
+</head>
+<body>
+
+<main>
+  <!-- Fold 1, idea in brief. Budget 80: headline 8, deck 25, call 35, three facts 15. L = the call (accent), S = the facts. -->
+  <section class="fold" aria-labelledby="f1">
+    <div class="span12 head">
+      <span class="eyebrow">Subject, date</span>
+      <h1 id="f1">The idea in eight words at most</h1>
+      <p class="lede">One sentence that states the argument and the stakes, twenty-five words at most.</p>
+    </div>
+    <div class="span8 card l call">
+      <span class="eyebrow">Your call</span>
+      <p><b>The option.</b> What it is, in one line.</p>
+      <p class="muted" >What it replaces, and what happens next.</p>
+    </div>
+    <div class="span4" style="display:grid;gap:10px">
+      <div class="card stat"><span class="n">4 Sep</span><span class="t">Three-word label</span></div>
+      <div class="card stat"><span class="n">167 vs 37</span><span class="t">Three-word label</span></div>
+      <div class="card stat"><span class="n">0</span><span class="t">Three-word label</span></div>
+    </div>
+  </section>
+
+  <!-- Fold 2, evidence. Budget 70: title 6, statement 12, four cards of 12. M = the statement, S = the cards. -->
+  <section class="fold" aria-labelledby="f2">
+    <div class="span12 head">
+      <span class="eyebrow">The pattern</span>
+      <h2 id="f2">How the top teams do it</h2>
+    </div>
+    <p class="span12 pattern">One statement of the pattern, twelve words at most.</p>
+    <div class="span3 card"><h3>Source</h3><p>What they do, twelve words.</p></div>
+    <div class="span3 card"><h3>Source</h3><p>What they do, twelve words.</p></div>
+    <div class="span3 card"><h3>Source</h3><p>What they do, twelve words.</p></div>
+    <div class="span3 card"><h3>Source</h3><p>What they do, twelve words.</p></div>
+  </section>
+
+  <!-- Fold 3, options. Budget 70: three M cards of 20, the pick is the accent. -->
+  <section class="fold" aria-labelledby="f3">
+    <div class="span12 head">
+      <span class="eyebrow">Options</span>
+      <h2 id="f3">Three ways to run it</h2>
+    </div>
+    <div class="span4 card"><span class="verdict no">No</span><h3>Option A</h3><p>What it costs, in one line.</p></div>
+    <div class="span4 card"><span class="verdict bridge">Bridge only</span><h3>Option B</h3><p>What it costs, in one line.</p></div>
+    <div class="span4 card pick"><span class="verdict yes">Recommended</span><h3>Option C</h3><p>What it gives, in one line.</p></div>
+  </section>
+
+  <!-- Fold 4, rules. Budget 78: five one-line rules (L) and a sidebar (M). -->
+  <section class="fold" aria-labelledby="f4">
+    <div class="span12 head">
+      <span class="eyebrow">How it runs</span>
+      <h2 id="f4">Five rules</h2>
+    </div>
+    <ul class="span8">
+      <li><b>Lead words,</b> then the rest of the line.</li>
+      <li><b>Lead words,</b> then the rest of the line.</li>
+      <li><b>Lead words,</b> then the rest of the line.</li>
+      <li><b>Lead words,</b> then the rest of the line.</li>
+      <li><b>Lead words,</b> then the rest of the line.</li>
+    </ul>
+    <div class="span4 card"><span class="eyebrow">What stays</span><p>What the change does not touch, fifteen words.</p></div>
+  </section>
+
+  <!-- Fold 5, next steps. Budget 78: a real sequence (L, numbered) and owners (S). -->
+  <section class="fold" aria-labelledby="f5">
+    <div class="span12 head">
+      <span class="eyebrow">Next</span>
+      <h2 id="f5">This week</h2>
+    </div>
+    <ol class="span8">
+      <li><b>Today:</b> the first step.</li>
+      <li><b>Tomorrow:</b> the second step.</li>
+      <li><b>Then:</b> the third step.</li>
+    </ol>
+    <div class="span4" style="display:grid;gap:14px">
+      <div class="who"><span class="eyebrow">Owner</span><p>What they do, six words.</p></div>
+      <div class="who"><span class="eyebrow">Owner</span><p>What they do, six words.</p></div>
+    </div>
+  </section>
+
+  <footer>
+    <span>Sources</span>
+    <div class="links"><a href="https://example.com">Source one</a><a href="https://example.com">Source two</a></div>
+  </footer>
+</main>
+</body>
+</html>
