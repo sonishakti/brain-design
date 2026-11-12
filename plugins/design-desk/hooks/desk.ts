@@ -110,6 +110,7 @@ export const STEPS: Step[] = [
       item('B5.7', 'Write the copy: verbs first, sentence case, no filler (Copy on Sonnet)'),
       item('B5.8', 'Stress-test long strings and a second language: nothing clips'),
       item('B5.9', 'Keep personal data out of logs, URLs and shared views'),
+      item('B5.10', 'Animate the key interactions with the stageshow skill: one cause per motion, short and calm'),
     ],
   },
   {
@@ -543,6 +544,7 @@ export const handoffPrompt = (rules: PhaseRules) =>
     "Merge the shared branch, keeping the engineers' data and API logic.",
     'Typecheck and fix. Run the tests and fix them; where a test checks wording, rewrite it to check behaviour.',
     'Screenshot every state of the changed screens and compare each with the approved review link.',
+    'Record the demo video with agent-screenplay (https://github.com/gmpetrov/agent-screenplay): the approved flow end to end, then link it in the pull request.',
     'Then push to the final branch and update the pull request.',
     'End with two short lists: what you fixed, and what still needs an engineer, each line starting "Needs an engineer:".',
     ...rulesLines(rules.handoff, rules.source),

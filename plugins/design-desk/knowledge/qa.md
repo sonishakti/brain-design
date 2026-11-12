@@ -17,6 +17,11 @@ Measures the design hypothesis in steps and time, checks every built screen, wal
 - Tab through every flow: logical order, visible focus, Esc closes, no traps. [31]
 - On a missed target, stop and send it to UX. Do not patch a structural miss. [38]
 - Treat AI-run results as claims: open the trace, confirm the assertion checks the outcome, never count a skipped or healed test as green. [16]
+- Check empty states: every list, table and chart has a designed empty state. A table with no rows shows its own illustration (same visual language as the Agents first run), a title, one line, and the page's one CTA inside the table; no pagination, no bare "No X yet" row, no bare column headers. Flag a missing or bare empty state as a defect in every FE vs design QA, even when the design branch lacks it (tag "New design fix"). (owner, 30 Oct 2026)
+- Note, 30 Oct 2026 (owner): "Agents missed the Phone numbers and Secrets empty states in the v3 FE vs design QA; check empty states on every page."
+- Open every control that opens something, on both builds, down to the second level (a Change inside a card or a sheet): dialogs, sheets, pickers, menus, popovers, tooltips, expanders. A state captured on one side only is a gap, not a pass. (owner, 3 Nov 2026)
+- Check the design on the real data path: a designed screen that only renders on mock data (`!studio`, `Mock*`) never reaches production. Log it as an audit row and fix it on the design branch. (owner, 3 Nov 2026)
+- Note, 3 Nov 2026 (owner): "The voice selector model is not the same as in the design vs FE. Why was this missed?" Case: cases/2026-11-03-voice-selector-differed-and-the-audit-never-opened-it.md
 
 ## Practices
 ### Estimate before build
@@ -137,3 +142,15 @@ Measures the design hypothesis in steps and time, checks every built screen, wal
 - The healer's use of test.fixme appears only in blogs. The docs say it may skip.
 - W3C pages were blocked, so WCAG reflow and text-expansion rates are not used.
 - Not confirmed: quadrant placements, Crispin and Gregory on AI, Alan Page, the three-click study. The search budget ran out.
+
+FE vs design audit method (owner, 30 Oct 2026; replaces earlier Details formats):
+- Columns: # | production screenshot, problem stroked in red | design reference (image only: no specimen, mock, caption or text) | Details.
+- Details, nothing else: (1) the problem first, one or two neutral lines: "In production, X is missing / incorrect. In design, it is Y."; (2) Where: the page path; (3) Commit: one line, "15 Oct, committed by <username>, <hash>" ("design commit" when it came from design); (4) Fix: what the fixed screen looks like. No titles, no Cause, no "Design:"/"Build:" labels, no orders or build lists, no blame words.
+- Compare like with like: empty state against empty state, data against data.
+- Check every page's empty states (own illustration, title, one line, CTA inside the table, no page controls).
+- Walk the audit by job, not by page: create, prompt, voice, models, integrations, analysis, test call, deploy, campaign, monitor. Open each job's main decision (Change voice, the model pickers, caller ID, contact list) in both builds. (owner, 3 Nov 2026)
+- Open every dialog, sheet, picker, menu, popover and tooltip on both builds, down to the second level; capture each open state on both sides.
+- Grep the design branch for mock-only forks (`useStudioSupport`, `!studio`, `Mock*`); each fork where production renders another component is a row.
+- Before publishing, diff the control inventory against both capture lists; every uncaptured main-journey control is captured or listed as not reached, with a reason.
+- Plain words for FE and QA: "missing" / "incorrect"; no jargon (chip, facet, bare, at rest, hug, door).
+- While the owner is reviewing the page, never republish or reorder; work in a draft and publish when told.

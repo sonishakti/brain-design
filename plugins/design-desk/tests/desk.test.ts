@@ -411,7 +411,8 @@ test('build: UX lists everything the live screen has, and UI carries every item 
   expect(block).toContain('- [B4.7] Check for dark patterns: hidden costs, forced renewals, shaming opt-outs, pre-ticked consent')
   expect(block).toContain('- [B5.8] Stress-test long strings and a second language: nothing clips')
   expect(block).toContain('- [B5.9] Keep personal data out of logs, URLs and shared views')
-  expect(block).toContain('16 in all')
+  expect(block).toContain('- [B5.10] Animate the key interactions with the stageshow skill')
+  expect(block).toContain('17 in all')
 })
 
 test('build: the north stars carry a guardrail; the plan starts now, with no sprints, and its stop rule is off until ticked', async ($, on) => {
@@ -505,33 +506,25 @@ test('police: called by hand from the bottom row; it carries no tags and names w
 
 const RULES_MD = ['# Rules', '', '## Design phase', '- Push to the work branch', '- Deploy the review link', '', '## Hand-off', '- Merge the shared branch', '- `bunx tsc --noEmit`', '- Run the tests', '', '## Other', '- not a phase step'].join('\n')
 
-test('switch: off by default with its line; on says what it runs; the rules file lists each phase', async ($, on) => {
+test('switch: a simple card, the title and its switch only; the switch keeps the phase', async ($, on) => {
   const { store } = world(on, { ...PROJECT, 'CLAUDE.md': RULES_MD })
   await start($)
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await shownAt(pane, 'phase')).toBe('Off: design only. Skips merge, typecheck and tests.Show steps')
-  expect(await shownAt(pane, 'handoff-head')).toBe('Ready for engineersOff')
-  await pane.press({ key: 'phase-more' })
-  const phase = await shownAt(pane, 'phase')
-  expect(phase).toContain('Off: design only. Skips merge, typecheck and tests.')
-  expect(phase).toContain('· Push to the work branch')
-  expect(phase).not.toContain('Merge the shared branch')
+  expect(await shownAt(pane, 'handoff')).toBe('Ready for engineersOff')
+  expect(await pane.find({ key: 'phase-more' })).toBeUndefined()
   await pane.press({ key: 'phase-switch' })
   expect(store['v4.handoff']).toBe(true)
-  const onPhase = await shownAt(pane, 'phase')
-  expect(onPhase).toContain('On: merges, typechecks, tests, then opens the pull request.')
-  expect(onPhase).toContain('· bunx tsc --noEmit')
-  expect(onPhase).not.toContain('not a phase step')
+  expect(await shownAt(pane, 'handoff')).toBe('Ready for engineersOn')
   await dump('desk-handoff', pane)
 })
 
-test('switch: without a rules file Details says where the lists go, and invents no step', async ($, on) => {
+test('order: Police is pinned to the bottom, under Ready for engineers', async ($, on) => {
   world(on, PROJECT)
   await start($)
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await shownAt(pane, 'phase')).not.toContain('rules file')
-  await pane.press({ key: 'phase-more' })
-  expect(await shownAt(pane, 'phase')).toContain('Add "Design phase" and "Hand-off" lists to the rules file')
+  const order = JSON.stringify(await pane.drawn())
+  expect(order.lastIndexOf('"police-card"')).toBeGreaterThan(order.lastIndexOf('"handoff"'))
+  expect(order.indexOf('"auto-open"')).toBeLessThan(order.indexOf('"goals"'))
 })
 
 test('prompts: the design phase rides with Build or Fix work when off, the hand-off when on, each with the rules list', async ($, on) => {
@@ -553,6 +546,7 @@ test('prompts: the design phase rides with Build or Fix work when off, the hand-
   expect(handoff).toContain('Hand-off: the team approved this design; make it ready for engineers, and change nothing the team approved.')
   expect(handoff).toContain('where a test checks wording, rewrite it to check behaviour')
   expect(handoff).toContain('- bunx tsc --noEmit')
+  expect(handoff).toContain('Record the demo video with agent-screenplay (https://github.com/gmpetrov/agent-screenplay)')
   // A plain prompt with no Build or Fix work carries no phase.
   await send($, 'What do you think?')
   expect(contextOf(sent, 2)).toBe('')

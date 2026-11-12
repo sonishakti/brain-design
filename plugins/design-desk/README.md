@@ -1,10 +1,10 @@
-# Design desk 3.16
+# Design desk 3.17
 
 A quiet desk. It adds nothing to a prompt until you tap. What you add sits in your message box as one tag, such as `[Desk: Scope, Fix · This build]`: type your own words after it (a link, a question) and press Enter once. The agent gets your words, with the full checklist beside them. Each tap shows above the prompt box with a × to remove it, rides on your next prompt once, or goes alone with Send now. The Desk On button, top right, switches the whole desk off.
 
 ## What it shows, top to bottom
 
-Four filled cards: North stars, Build or Fix, Police, Ready for engineers. North stars (strategy, objective and the two north stars, then the launch when there is one), Build or Fix (two tabs, Select from checklist, the police), and Ready for engineers (the toggle in its header). One look first, detail on tap. Every checklist starts collapsed; tap a step to open it. The north stars are set once per project, in `work/northstars.md`, so every chat and teammate reads the same ones: once they exist, step 1 leaves the Build list and Edit north stars, in the North stars card, opens its checklist there. Each step has a mark on its right: a faint ring, an ink ring for the next one, and a green tick with Done once the agent reports every check in it done. A skipped check takes the tick back off. Fix checks sit in three groups (Flows and words, Visual, Quality) that open on tap. Ready for engineers shows one line, with its steps behind Show steps. Strategy and Objective always show, as Not set yet until step 1 writes them. Scores appear after the agent's first report. Tags such as B2.4 and F3 go to the agent but are never shown to you.
+Open with every new chat at the top, then four filled cards: North stars, Build or Fix, Ready for engineers, and Police pinned to the bottom. North stars (strategy, objective and the two north stars, then the launch when there is one), Build or Fix (two tabs, then the steps), Ready for engineers (a simple card: its title and switch, nothing else) and Police (Flag it). One look first, detail on tap. Every checklist starts collapsed; tap a step to open it. The north stars are set once per project, in `work/northstars.md`, so every chat and teammate reads the same ones: once they exist, step 1 leaves the Build list and Edit north stars, in the North stars card, opens its checklist there. Each step has a mark on its right: a faint ring, an ink ring for the next one, and a green tick with Done once the agent reports every check in it done. A skipped check takes the tick back off. Fix checks sit in three groups (Flows and words, Visual, Quality) that open on tap. Strategy and Objective always show, as Not set yet until step 1 writes them. Scores appear after the agent's first report. Tags such as B2.4 and F3 go to the agent but are never shown to you.
 
 | Part | Reads | You can |
 |---|---|---|
@@ -32,7 +32,7 @@ The last row, "Open with every new chat here", turns the desk on for this projec
 One switch under Build and Fix, Off by default.
 
 - **Off, the design phase:** pixel-perfect UI, fast and lean. With Build or Fix work, the prompt says: push, deploy the review link, check the screen once, and skip the shared-branch merge, typecheck and tests.
-- **On, the hand-off:** merge the shared branch, typecheck, run and fix the tests, screenshot every state against the approved review link, then push to the final branch and update the pull request. The reply ends with what still needs an engineer.
+- **On, the hand-off:** merge the shared branch, typecheck, run and fix the tests, screenshot every state against the approved review link, record the demo video with [agent-screenplay](https://github.com/gmpetrov/agent-screenplay), then push to the final branch and update the pull request. The reply ends with what still needs an engineer.
 - **Desk closed:** the word "hand-off" turns it on; a push that names neither phase gets one question, "Design push or hand-off?"
 - **The rules file decides the steps.** The desk reads `CLAUDE.local.md`, then `CLAUDE.md`, then `AGENTS.md` for two lists and adds them to the prompt word for word. It never adds a step of its own:
 
@@ -54,12 +54,12 @@ Every item the desk sends carries a tag: `B2.4` for Build step 2, item 4, or `F3
 | B2 | Scope | PM on Opus |
 | B3 | Stories and plan | PM on Opus |
 | B4 | UX: read what exists, list everything the live screen has, map every path, reuse patterns | UX designer on Opus |
-| B5 | UI: library components, colour tokens, type and spacing steps, every state, contrast, carry every B4.3 item over, copy | UI designer on Opus |
+| B5 | UI: library components, colour tokens, type and spacing steps, every state, contrast, carry every B4.3 item over, copy, animations with the stageshow skill | UI designer on Opus |
 | B6 | Measure | QA on Sonnet |
 
 Fix: F1 Carried over from production (every filter, menu item, option, column, action and state), F2 Information architecture, F3 Flows, F4 Buttons, F5 Colour tokens, F6 Type scale, F7 Spacing, F8 States, F9 Light and dark, F10 Copy, F11 Design system drift (runs Buoy), F12 Target sizes, F13 Long strings and a second language, F14 Dark patterns, F15 Personal data.
 
-Build also asks for a guardrail metric (B1.6), a time budget and kill criteria (B3.6), first run and permission denied (B4.6), a dark-patterns check (B4.7), long strings and a second language (B5.8), and no personal data in logs (B5.9).
+Build also asks for a guardrail metric (B1.6), a time budget and kill criteria (B3.6), first run and permission denied (B4.6), a dark-patterns check (B4.7), long strings and a second language (B5.8), no personal data in logs (B5.9), and animations with the stageshow skill (B5.10).
 
 ## Followed: Checklist and System
 

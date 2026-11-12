@@ -10,7 +10,6 @@ import {
   FILES,
   NO_RULES,
   RULES_FILES,
-  SWITCH_LINE,
   FIX_ITEMS,
   NO_FOLLOWED,
   followedOf,
@@ -504,7 +503,6 @@ export const register: Register = on => {
     const scope = await read($, fixScope)
     const missed = await read($, skipped)
     const isHandoff = await read($, handoff)
-    const rules = await read($, phaseRules)
     const forEngineer = await read($, engineer)
     const isQueued = (key: string) => list.some(one => one.key === key)
 
@@ -628,7 +626,7 @@ export const register: Register = on => {
               height={10}
             />
           )}
-          <Box key="launch-legend" flexDirection="row" columnGap={1} rowGap={0} flexWrap="wrap">
+          <Box key="launch-legend" flexDirection="row" columnGap={2} rowGap={0} flexWrap="wrap">
             {GROUPS.map(group => (
               <Box key={`legend-${group.id}`} flexDirection="row" gap={1}>
                 <Text color={group.color}>●</Text>
@@ -645,12 +643,12 @@ export const register: Register = on => {
     const isPicked = await read($, autoMode)
     const tab = (id: Mode, name: string) => (
       <Box key={`tab-${id}`} flexDirection="column" width="50%" flexShrink={1} alignItems="stretch">
-        <Button key={`mode-${id}`} label={name} {...(theMode === id ? { variant: 'primary' as const } : { plain: true as const, dimColor: true })} onPress={() => void tapMode($, id)} />
+        <Button key={`mode-${id}`} label={name} {...(theMode === id ? { variant: 'primary' as const } : { dimColor: true })} onPress={() => void tapMode($, id)} />
       </Box>
     )
     const modeRow = (
       <Box key="mode" flexDirection="column" gap={1}>
-        <Box key="mode-tabs" flexDirection="row" gap={0} alignItems="center" backgroundColor={CARD} borderStyle="round" borderColor={CARD}>
+        <Box key="mode-tabs" flexDirection="row" gap={1} alignItems="center">
           {tab('build', 'Build')}
           {tab('fix', 'Fix')}
         </Box>
@@ -688,26 +686,7 @@ export const register: Register = on => {
         </Box>
       )
 
-    // ---- Ready for engineers: one row; what each phase runs sits behind Details.
-    const phaseSteps = isHandoff ? rules.handoff : rules.design
-    const phaseOpen = isOpen['phase-more'] === true
-    const switchRow = (
-      <Box key="phase" flexDirection="column" gap={0}>
-        <Text dimColor>{isHandoff ? SWITCH_LINE.on : SWITCH_LINE.off}</Text>
-        <Box key="phase-steps-head" flexDirection="row">
-          <Button key="phase-more" label={phaseOpen ? 'Hide steps' : 'Show steps'} plain dimColor onPress={() => void flip('phase-more')} />
-        </Box>
-        {phaseOpen &&
-          (rules.source === '' ? (
-            <Text dimColor>{'Add "Design phase" and "Hand-off" lists to the rules file'}</Text>
-          ) : (
-            phaseSteps.map((line, i) => (
-              <Text key={`phase-step-${i}`} dimColor wrap="truncate-end">{`· ${line}`}</Text>
-            ))
-          ))}
-      </Box>
-    )
-
+    // ---- Ready for engineers: the title and its switch, nothing else; what each phase runs goes to the agent.
     const engineerLines = forEngineer.slice(0, 4).map((line, i) => (
       <Box key={`engineer-${i}`}>
         <Text dimColor wrap="truncate-end">{`Needs an engineer: ${line}`}</Text>
@@ -733,7 +712,7 @@ export const register: Register = on => {
       const queued = isQueued(block.key)
       const role = ROLES[one.role]
       return (
-        <Box key={`step-${one.id}`} flexDirection="column" paddingX={1} hover={{ backgroundColor: CARD }} {...(isOpenStep ? { borderStyle: 'round', borderColor: 'text' } : {})}>
+        <Box key={`step-${one.id}`} flexDirection="column" paddingX={1} paddingY={isOpenStep ? 1 : 0} hover={{ backgroundColor: CARD }} {...(isOpenStep ? { backgroundColor: CARD, borderStyle: 'round', borderColor: CARD } : {})}>
           <Box key={`step-head-${one.id}`} flexDirection="row" gap={1} alignItems="center" justifyContent="space-between">
             <Box key={`step-who-${one.id}`} flexDirection="row" gap={1} alignItems="center">
               {crab(`crab-${one.id}`, one.role === 'cpo' ? 'cpo' : one.role, queued ? 'work' : 'idle')}
@@ -832,11 +811,7 @@ export const register: Register = on => {
         </Box>
       )
     const policeRow = (
-      <Box key="police" flexDirection="row" justifyContent="space-between" alignItems="center">
-        <Box key="police-who" flexDirection="row" gap={1} alignItems="center">
-          {crab('crab-police', 'police', isQueued('police') ? 'work' : 'idle')}
-          <Text dimColor>Agent broke a rule?</Text>
-        </Box>
+      <Box key="police" flexDirection="row" alignItems="center">
         <Button key="police-flag" label={isQueued('police') ? 'Flagged ✓' : 'Flag it'} dimColor={!isQueued('police')} onPress={() => void addBlock($, policeBlock(session.plugin, session.brain, missed))} />
       </Box>
     )
@@ -851,16 +826,13 @@ export const register: Register = on => {
 
     return (
       <Box key="desk" flexDirection="column" gap={1}>
+        {autoOpenRow}
         {section('goals', 'North stars', [northStars, starsEditor, launchBar === null ? null : sep('sep-launch'), launchBar])}
         {section(
           'work',
           'Build or fix',
           [
-          sep('sep-tabs'),
           followedRow,
-          <Text key="pick" bold>
-            Select from checklist
-          </Text>,
           isBuild ? (
             <Box key="build" flexDirection="column" gap={1}>
               {buildRows}
@@ -873,9 +845,8 @@ export const register: Register = on => {
           undefined,
           modeRow,
         )}
-        {section('police-card', 'Police', [policeRow])}
-        {section('handoff', 'Ready for engineers', [switchRow, ...(engineerLines.length > 0 ? [sep('sep-engineer'), ...engineerLines] : [])], onOff('phase-switch', isHandoff, () => void setHandoff($, !isHandoff)))}
-        {autoOpenRow}
+        {section('handoff', 'Ready for engineers', engineerLines, onOff('phase-switch', isHandoff, () => void setHandoff($, !isHandoff)))}
+        {section('police-card', 'Police', [], policeRow)}
       </Box>
     )
   })
