@@ -45,7 +45,7 @@ echo "Skills linked into $HOME/.claude/skills"
 if [ "$THIRD" = 1 ] && command -v npx >/dev/null 2>&1; then
   grep -v -E '^(#|$)' "$BRAIN/skills/third-party.tsv" | while IFS="$(printf '\t')" read -r source names; do
     missing=""
-    for n in $names; do [ -e "$HOME/.claude/skills/$n" ] || missing="$missing $n"; done
+    for n in $names; do [ -e "$HOME/.claude/skills/$n" ] || [ -e "$HOME/.agents/skills/$n" ] || missing="$missing $n"; done
     [ -z "$missing" ] && continue
     if [ "$source" = "unknown" ]; then echo "No recorded source, install by hand:$missing"; continue; fi
     flags=""; for n in $missing; do flags="$flags -s $n"; done
