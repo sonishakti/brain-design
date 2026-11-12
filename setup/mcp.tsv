@@ -1,0 +1,2 @@
+# MCP servers install.sh adds at user scope. Columns: name<TAB>command. No keys here: a server that needs one asks for it.
+screenplay	npx -y agent-screenplay mcp

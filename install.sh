@@ -5,6 +5,7 @@
 #   1. Loads the design desk mod from this folder (CLAUDE_CODE_PLUGIN_DIRS in ~/.claude/settings.json).
 #   2. Links the brain's own skills into ~/.claude/skills.
 #   3. Installs the third-party skills in skills/third-party.tsv from their source (npx skills add); never copies them.
+#      Adds the MCP servers in setup/mcp.tsv and the plugins in setup/plugins.tsv at user scope (claude CLI).
 #   4. Turns on the privacy guard that checks every push.
 #   5. Adds the brain to ~/.claude/CLAUDE.md: imports rules/deliverables.md and points at AGENTS.md, for every project.
 # It backs up settings.json and CLAUDE.md first, and changes nothing else.
@@ -55,6 +56,21 @@ if [ "$THIRD" = 1 ] && command -v npx >/dev/null 2>&1; then
   done
 elif [ "$THIRD" = 1 ]; then
   echo "npx not found: third-party skills skipped (list in skills/third-party.tsv)"
+fi
+
+# MCP servers and plugins, through the claude CLI. A failure is reported, never fatal.
+if [ "$THIRD" = 1 ] && command -v claude >/dev/null 2>&1; then
+  grep -v -E '^(#|$)' "$BRAIN/setup/mcp.tsv" | while IFS="$(printf '\t')" read -r name command; do
+    if claude mcp get "$name" >/dev/null 2>&1; then continue; fi
+    # shellcheck disable=SC2086
+    claude mcp add --scope user "$name" -- $command >/dev/null 2>&1 && echo "MCP server added: $name" || echo "Could not add MCP server $name (run: claude mcp add --scope user $name -- $command)"
+  done
+  grep -v -E '^(#|$)' "$BRAIN/setup/plugins.tsv" | while IFS="$(printf '\t')" read -r market plugin; do
+    claude plugin marketplace add "$market" >/dev/null 2>&1 || true
+    claude plugin install "$plugin" --scope user >/dev/null 2>&1 && echo "Plugin ready: $plugin" || echo "Could not install plugin $plugin (run: claude plugin install $plugin --scope user)"
+  done
+elif [ "$THIRD" = 1 ]; then
+  echo "claude CLI not found: MCP servers and plugins skipped (lists in setup/)"
 fi
 
 # The privacy guard: a check before every push, and a private word list that never leaves this machine.

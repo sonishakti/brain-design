@@ -1,10 +1,11 @@
 # Third-party skills: install.sh installs these from their source with `npx skills add`; the brain never copies them.
-# Columns: source (GitHub owner/repo, or "unknown")<TAB>skill names, space separated. Unknown sources are listed, not installed.
+# Columns: source (GitHub owner/repo)<TAB>skill names, space separated.
 pbakaus/impeccable	adapt animate arrange audit clarify critique delight harden normalize optimize polish shape
 mattpocock/skills	caveman diagnose grill-me grill-with-docs handoff improve-codebase-architecture prototype setup-matt-pocock-skills tdd to-issues to-prd triage write-a-skill zoom-out
+ghaida/intent	articulate blueprint evaluate fortify include intent investigate journey localize measure organize philosopher specify strategize transpose
+nextlevelbuilder/ui-ux-pro-max-skill	ui-ux-pro-max
+referodesign/refero_skill	refero-design
+benjitaylor/skills	stageshow
+gmpetrov/agent-screenplay	screenplay
 vercel-labs/agent-browser	agent-browser
 vercel-labs/skills	find-skills
-benjitaylor/skills	stageshow
-referodesign/refero_skill	refero-design
-gmpetrov/agent-screenplay	screenplay
-unknown	ui-ux-pro-max articulate blueprint evaluate fortify include intent investigate journey localize measure organize philosopher specify strategize transpose
