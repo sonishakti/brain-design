@@ -30,6 +30,7 @@ Project facts such as names, branches and links live in `projects/`, never here.
 - **R109** (hard) Treat a mockup the owner draws as UX, not UI: keep its structure and hierarchy exactly and clean up only the visual layer (alignment, spacing, tokens, consistency). Why: the owner draws the decision, and polish is the agent's job.
 - **R112** Start every round with an audit: table every past owner ask with its status, fix root causes in the canonical component, run a token consistency pass with survey searches before and after, and add a guard test for every new canonical rule. Why: the owner judges a round on consistency and honest controls, not on volume.
 - **R123** (amended 2026-10-16, shipped motion kept) (hard) In a polish round, change only the visual layer and keep the meaning of every flow, control, state and string; add motion only as small feedback that respects reduced-motion settings, and leave the motion of shipped sheets and dialogs as it is (R84); and end the round pushed, without waiting for approval, to the one standing preview link and the shared design branch engineering pulls from, never the production trunk. Why: fine tuning must not disrupt a UX the owner already approved, the owner reviews on the preview and asks for reverts, and work that never reaches the shared branch cannot be picked up.
+- **R163** When you use a reference library, open its actual screenshots, never only its style summaries. Why: a summary loses the layout and states that make a pattern work. (2026-09-25)
 
 ## Hierarchy and layout
 
