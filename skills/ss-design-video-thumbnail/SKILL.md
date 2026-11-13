@@ -1,6 +1,6 @@
 ---
 name: ss-design-video-thumbnail
-description: Makes the cover image (thumbnail, poster) and sets the opening line for any demo, release, walkthrough or hand-off video in one standard template, for any product or brand. The release name large on the left, the item range in the accent colour, up to three lines on what changed, and a tilted stack of two or three real product screenshots running off the right edge. Use this skill every time Claude records, re-records or publishes a video, and whenever the user says thumbnail, cover, poster, video card or "make it look nice in Slack". Never design a one-off cover.
+description: Makes the cover image (thumbnail, poster) for any demo, release, walkthrough or hand-off video in one standard template, for any product or brand. The release name large on the left, the item range in the accent colour, up to three lines on what changed, and a tilted stack of two or three real product screenshots running off the right edge. Use this skill every time Claude records, re-records or publishes a video, and whenever the user says thumbnail, cover, poster, video card or "make it look nice in Slack". Never design a one-off cover.
 ---
 
 # Video thumbnail
@@ -18,13 +18,9 @@ One cover for every video, in every project. The reader sees the release and wha
    `.jpg` for a video poster, `.png` for Slack or a deck. Output is 1920 by 1080.
 4. **Use it.** Set it as the video's `poster`, attach it where the video is shared, and send the image.
 
-## The opening line
+## The narration
 
-The cover and the first spoken line say the same thing, because the teams watching have no context. Every video, its script and the note that shares it open with:
-
-> Here are the design updates for <sprint, version or release name>, we're taking a look at <N> items. Here's the first one: <feature name>.
-
-N counts the items in the video; the feature is the first item's name. Never open with "Here's what changed". Start the script from `assets/script.example.md`.
+The video itself, its opening line, item cards and narration, follows the `ss-design-feature-video` skill. The cover and the opening say the same thing: the release and the item count.
 
 ## The fields
 
@@ -53,7 +49,6 @@ N counts the items in the video; the feature is the first item's name. Never ope
 - No line wraps to a second line, and nothing in the left column runs under the stack.
 - Each card shows the part of the screen that matters, not an empty corner.
 - The cover is set as the poster wherever the video is shown.
-- The video's first spoken line is the opening above, with the release, the count and the first feature filled in.
 
 ## Files
 
@@ -61,5 +56,4 @@ N counts the items in the video; the feature is the first item's name. Never ope
 - `assets/render.mjs`: renders it to PNG or JPEG.
 - `assets/capture.mjs` and `assets/shots.example.json`: product screenshots from a list of shots (pages, clicks, keys, the element or region to keep).
 - `assets/preset.example.json`: a brand preset to copy.
-- `assets/script.example.md`: the video script, opening line first.
 - `assets/browser.mjs`: finds Playwright (the project's, or `npm i -D playwright-core && npx playwright install chromium`).

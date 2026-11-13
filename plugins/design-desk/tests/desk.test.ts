@@ -842,7 +842,7 @@ test('QA template: a QA or audit ask carries the blank template; other asks do n
   expect(contextOf(sent, 1)).not.toContain('qa-deliverable')
 })
 
-test('video cover: a video ask carries the opening line and the thumbnail skill; other asks do not', async ($, on) => {
+test('feature video: a video ask carries the walkthrough format and the thumbnail skill; other asks do not', async ($, on) => {
   const { sent } = world(on, PROJECT)
   await start($)
   expect(isVideoAsk('re-record the demo video with item 23')).toBe(true)
@@ -850,7 +850,9 @@ test('video cover: a video ask carries the opening line and the thumbnail skill;
   expect(isVideoAsk('build a new settings page')).toBe(false)
   await send($, 'record the walkthrough video for items 24 to 31')
   expect(contextOf(sent, 0)).toContain('ss-design-video-thumbnail')
-  expect(contextOf(sent, 0)).toContain("Here are the design updates for <release>, we're taking a look at <N> items. Here's the first one: <feature>.")
+  expect(contextOf(sent, 0)).toContain("Here are the design updates for <release>, we're taking a look at <N> items.")
+  expect(contextOf(sent, 0)).toContain('Here is the first item. <Feature name>.')
+  expect(contextOf(sent, 0)).toContain('ss-design-feature-video')
   expect(sent[0]?.text).toBe('record the walkthrough video for items 24 to 31')
   await send($, 'build a new settings page')
   expect(contextOf(sent, 1)).not.toContain('ss-design-video-thumbnail')

@@ -45,8 +45,7 @@ Every message that delivers work ends with one table, with these columns in this
 
 (13 Nov 2026) Why: a shared video showed whatever its first frame was, and its first line assumed the team knew the release; the owner asked for one cover and one opening for every product, flow and organisation, because the teams watching have no context.
 
-- Every design video opens, before its first item, with: "Here are the design updates for <sprint, version or release name>, we're taking a look at <N> items. Here's the first one: <feature name>." The script and the note that shares the video open the same way. Never "Here's what changed".
-
+- Every feature video walks a developer through each feature as a task, and doubles as a marketing clip and a docs walkthrough. Build it with the `ss-design-feature-video` skill. Over the agenda: "Here are the design updates for <sprint, version or release name>, we're taking a look at <N> items." Each item then gets a title card, "1. Custom voice", read as "Here is the first item. Custom voice.", then the task: the goal, each control named as it reads on screen, and the result held on screen. Speak to "you", never "the user". The note that shares the video opens the same way. Never "Here's what changed". (13 Nov 2026)
 - Every demo, release, walkthrough or hand-off video gets a cover made with the `ss-design-video-thumbnail` skill: the release, the item range, up to three lines on what changed, and a tilted stack of two or three fresh product screenshots. Set it as the video's poster and send it with the video.
 - Colours, fonts and the product name come from the organisation's preset in its own brain. Never restyle the template in a project; a change goes into the skill.
 
