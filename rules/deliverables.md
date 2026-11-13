@@ -41,6 +41,13 @@ Every message that delivers work ends with one table, with these columns in this
 - The viewer is the page, so the fold budgets above do not apply to it; they still apply to the words in its data (names, one-line descriptions).
 - Old against new uses the viewer's Compare, with the current build captured like for like as the baseline.
 
+## Every video has a cover
+
+(13 Nov 2026) Why: a shared video showed whatever its first frame was; the owner asked for one cover template for every product, flow and organisation.
+
+- Every demo, release, walkthrough or hand-off video gets a cover made with the `ss-design-video-thumbnail` skill: the release, the item range, up to three lines on what changed, and a tilted stack of two or three fresh product screenshots. Set it as the video's poster and send it with the video.
+- Colours, fonts and the product name come from the organisation's preset in its own brain. Never restyle the template in a project; a change goes into the skill.
+
 ## Design vs build QA page
 
 (30 Oct 2026; never change the layout) Why: QA, engineering and PM read it as a team deliverable, and every earlier format made them hunt for the problem.

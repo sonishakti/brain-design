@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Video thumbnail</title>
+<style>
+  /*
+   * Video cover, 1280 x 720 (16:9), rendered at 1.5x to 1920 x 1080.
+   * Left: the words on one left edge. Right: a tilted stack of product
+   * screenshots running off the right and bottom edges.
+   * Every colour, font and word comes from the URL (see SKILL.md); the
+   * defaults are a neutral dark set. No gradient or glow: the screenshots
+   * carry the colour, the accent marks one thing (the item range).
+   */
+  :root {
+    --ground: #111111;
+    --ink: #f7f7f5;
+    --muted: #a8a8a8;
+    --line: #2e2e2e;
+    --accent: #4da3ff;
+    --sans: "Inter";
+    --mono: "JetBrains Mono";
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1280px; height: 720px; overflow: hidden; background: var(--ground); }
+  body { font-family: var(--sans), -apple-system, "Segoe UI", sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+
+  .frame { position: relative; width: 1280px; height: 720px; overflow: hidden; }
+
+  .copy {
+    position: absolute; z-index: 2; left: 72px; top: 64px; bottom: 60px; width: 470px;
+    display: flex; flex-direction: column;
+  }
+  .eyebrow { font: 500 17px/1 var(--mono), ui-monospace, monospace; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  .eyebrow:empty { display: none; }
+  .release { margin-top: 26px; font-weight: 700; font-size: 208px; line-height: .82; letter-spacing: -.055em; white-space: nowrap; overflow: hidden; }
+  .eyebrow:empty + .release { margin-top: 0; }
+  .items { margin-top: 34px; font-weight: 600; font-size: 46px; line-height: 1; letter-spacing: -.02em; color: var(--accent); }
+  .list { margin-top: 26px; padding: 0; list-style: none; display: grid; gap: 10px; }
+  .list li { font-weight: 500; font-size: 22px; line-height: 1.25; color: var(--ink); display: flex; gap: 14px; align-items: baseline; }
+  .list li::before { content: ""; flex: none; width: 14px; height: 2px; background: var(--line); transform: translateY(-6px); }
+  .foot { margin-top: auto; display: flex; gap: 22px; font: 500 16px/1 var(--mono), ui-monospace, monospace; color: var(--muted); }
+  .foot span:empty { display: none; }
+  .foot span + span:not(:empty) { padding-left: 22px; border-left: 1px solid var(--line); }
+
+  /* One plane tilted in 3D; cards step left, down and toward the viewer. */
+  .stage { position: absolute; z-index: 1; left: 640px; top: 96px; width: 900px; height: 760px; perspective: 2200px; }
+  .stack { position: absolute; inset: 0; transform-style: preserve-3d; transform: rotateX(16deg) rotateY(-24deg) rotateZ(6deg); transform-origin: 0 0; }
+  .card {
+    position: absolute; width: 600px; aspect-ratio: 3 / 2; border-radius: 14px; overflow: hidden;
+    background: #fff; border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+    box-shadow: 0 30px 60px -20px rgba(0, 0, 0, .7), 0 0 0 1px rgba(0, 0, 0, .4);
+  }
+  .card img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; }
+  .card[data-depth="2"] { left: 250px; top: -30px; transform: translateZ(0); }
+  .card[data-depth="1"] { left: 125px; top: 105px; transform: translateZ(80px); }
+  .card[data-depth="0"] { left: 0; top: 240px; transform: translateZ(160px); }
+  /* The cards behind dim toward the ground, so the front one leads. */
+  .card[data-depth="2"]::after, .card[data-depth="1"]::after { content: ""; position: absolute; inset: 0; background: var(--ground); }
+  .card[data-depth="2"]::after { opacity: .42; }
+  .card[data-depth="1"]::after { opacity: .18; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <div class="copy">
+    <div class="eyebrow" id="eyebrow"></div>
+    <div class="release" id="release">v2</div>
+    <div class="items" id="items">Items 1–8</div>
+    <ul class="list" id="list"></ul>
+    <div class="foot"><span id="date"></span><span id="where"></span></div>
+  </div>
+  <div class="stage" aria-hidden="true"><div class="stack" id="stack"></div></div>
+</div>
+<script>
+  const q = new URLSearchParams(location.search)
+  const root = document.documentElement.style
+  // Colours: hex with or without #.
+  for (const key of ["ground", "ink", "muted", "line", "accent"]) {
+    const value = q.get(key)
+    if (value) root.setProperty(`--${key}`, value.startsWith("#") ? value : `#${value}`)
+  }
+  // Fonts: any Google Fonts family; local fonts work when installed.
+  const families = [["font", "sans", "400;500;600;700"], ["mono", "mono", "500"]]
+    .map(([param, token, weights]) => {
+      const family = q.get(param)
+      if (family) root.setProperty(`--${token}`, `"${family}"`)
+      return `family=${encodeURIComponent(family ?? (token === "sans" ? "Inter" : "JetBrains Mono"))}:wght@${weights}`
+    })
+  if (q.get("fonts") !== "local") {
+    const link = document.createElement("link")
+    link.rel = "stylesheet"
+    link.href = `https://fonts.googleapis.com/css2?${families.join("&")}&display=block`
+    document.head.append(link)
+  }
+
+  const set = (id, value) => { if (value != null) document.getElementById(id).textContent = value }
+  set("eyebrow", q.get("eyebrow"))
+  set("release", q.get("release"))
+  const items = q.get("items")
+  if (items != null) set("items", !items || /^[a-z]/i.test(items) ? items : `Items ${items}`)
+  set("date", q.get("date"))
+  set("where", q.get("where"))
+  // Three lines at most: a cover is read in a glance.
+  const list = (q.get("list") ?? "").split("|").map((s) => s.trim()).filter(Boolean).slice(0, 3)
+  document.getElementById("list").replaceChildren(...list.map((text) => {
+    const li = document.createElement("li"); li.textContent = text; return li
+  }))
+  // A longer release name shrinks to the words' column, never under the stack.
+  const release = document.getElementById("release")
+  const fit = () => {
+    let size = 208
+    release.style.fontSize = `${size}px`
+    while (release.scrollWidth > release.clientWidth && size > 96) release.style.fontSize = `${(size -= 4)}px`
+  }
+  document.fonts.ready.then(fit)
+  window.thumbnailReady = document.fonts.ready.then(fit)
+  // Front first; three cards at most.
+  const shots = (q.get("shots") ?? "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 3)
+  document.getElementById("stack").replaceChildren(...shots.map((src, i) => i).reverse().map((i) => {
+    const card = document.createElement("div"); card.className = "card"; card.dataset.depth = i
+    const img = document.createElement("img"); img.src = shots[i]; img.alt = ""
+    card.append(img); return card
+  }))
+</script>
+</body>
+</html>

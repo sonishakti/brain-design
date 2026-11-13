@@ -1,0 +1,27 @@
+{
+  "base": "https://preview.example.com",
+  "viewport": [1440, 900],
+  "scale": 2,
+  "colorScheme": "light",
+  "shots": [
+    {
+      "name": "dialog",
+      "url": "/projects/demo?tab=settings",
+      "steps": [{ "click": "role=button[name=\"Edit\"]" }, { "click": "role=button[name=\"Change voice\"]" }],
+      "element": "role=dialog"
+    },
+    {
+      "name": "menu",
+      "url": "/projects/demo?sheet=settings",
+      "steps": [{ "click": "role=combobox[name=\"Model\"]" }, { "press": "m" }],
+      "from": "role=dialog[name=\"Settings\"][include-hidden]",
+      "clip": { "x": 150, "y": 60, "height": 760 }
+    },
+    {
+      "name": "overview",
+      "url": "/projects/demo?tab=overview",
+      "settle": 3000,
+      "clip": { "x": 258, "y": 0, "width": 1182, "height": 900 }
+    }
+  ]
+}

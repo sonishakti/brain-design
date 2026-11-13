@@ -624,3 +624,9 @@ const QA_WORDS = /\b(qa|audit|fe vs design|design vs fe|front-?end versus design
 export const isQaAsk = (text: string) => QA_WORDS.test(withoutMarker(text))
 export const qaTemplateLine = (plugin: string) =>
   `If this makes a QA deliverable page, start from the blank template ${plugin}/${QA_TEMPLATE}: copy it, add one row per issue, and keep its title line, columns, fields, classes, tags and styles exactly. Replace every {{...}} placeholder and leave none.`
+
+/** Video asks: the cover comes from the one thumbnail template (design brain, rules/deliverables.md). */
+const VIDEO_WORDS = /\b(videos?|screen ?recordings?|re-?record(s|ed|ing)?|thumbnails?|posters?|video covers?|cover (image|art))\b/i
+export const isVideoAsk = (text: string) => VIDEO_WORDS.test(withoutMarker(text))
+export const videoCoverLine = () =>
+  'If this records, publishes or shares a video, make its cover with the ss-design-video-thumbnail skill: the release, the item range, up to three lines on what changed and two or three fresh product screenshots, in the colours of the organisation\'s preset from its brain. Set it as the poster and send it with the video.'

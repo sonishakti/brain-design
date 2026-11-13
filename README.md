@@ -5,10 +5,11 @@ Everything I have taught AI agents about how I design, in one place, so no agent
 ## What is here
 
 - `AGENTS.md` is the constitution: numbered rules (R1, R2, ...) with a short reason each. Read this first.
-- `rules/deliverables.md` holds the formats every delivery uses: the end-of-delivery table, pages built for scanning, the variations viewer, the design vs build QA page and the design-file font prompt. Every session loads it.
+- `rules/deliverables.md` holds the formats every delivery uses: the end-of-delivery table, pages built for scanning, the variations viewer, video covers, the design vs build QA page and the design-file font prompt. Every session loads it.
 - `skills/<name>/SKILL.md` holds one repeatable procedure per folder, each with a trigger, steps and a "done when" list.
 - `skills/ss-design-explorations-viewer/` is the one viewer for design variations: copy its `viewer.css` and `viewer.js` unchanged and write only the data file. MIT.
 - `skills/ss-design-editorial-designer/` lays out any page people will read, with fold budgets and a two-pass check.
+- `skills/ss-design-video-thumbnail/` makes the cover for every demo or release video: the release, the item range, three lines and a tilted stack of product screenshots, in any brand's colours.
 - `skills/third-party.tsv` lists the third-party skills `install.sh` installs from their source. The brain holds only skills we wrote.
 - `decisions/` records each owner ruling: the quote, the reason, what it overrides, and whether it is still active.
 - `evals/` holds test cases that check whether an agent follows the rules. See `evals/README.md`.

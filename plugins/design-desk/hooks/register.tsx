@@ -17,7 +17,9 @@ import {
   markerOf,
   modeOfWords,
   isQaAsk,
+  isVideoAsk,
   qaTemplateLine,
+  videoCoverLine,
   opensHere,
   withProject,
   stepsDoneAfter,
@@ -401,14 +403,15 @@ export const register: Register = on => {
   })
 
   // What the desk adds to a prompt: the blocks the designer tapped, each visible above the box first, and the
-  // blank QA template whenever the words ask for QA or an audit.
+  // blank QA template whenever the words ask for QA or an audit, and the video cover template for a video.
   on('prompt.submit', async ($, e, next) => {
     if (!FROM_THE_DESIGNER.has(e.origin.kind) || !(await read($, isOn))) return next(e)
     await followWords($, e.text)
     session.isModePinned = false
     const text = await sendOut($, e.text)
     const qa = isQaAsk(e.text) ? qaTemplateLine(session.plugin) : undefined
-    const added = [text, qa].filter((one): one is string => one !== undefined)
+    const video = isVideoAsk(e.text) ? videoCoverLine() : undefined
+    const added = [text, qa, video].filter((one): one is string => one !== undefined)
     if (added.length === 0) return next(e)
     return next({ ...e, text: text === undefined ? e.text : ownWords(e.text), context: [...(e.context ?? []), ...added] })
   }).catch(($, e, next) => next(e))

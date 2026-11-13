@@ -1,0 +1,11 @@
+{
+  "eyebrow": "Product name",
+  "where": "preview",
+  "ground": "#111111",
+  "ink": "#f7f7f5",
+  "muted": "#a8a8a8",
+  "line": "#2e2e2e",
+  "accent": "#4da3ff",
+  "font": "Inter",
+  "mono": "JetBrains Mono"
+}

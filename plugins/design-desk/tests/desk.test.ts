@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On, PromptSubmitInput } from 'claude-code'
 import { dump } from './dump'
-import { NO_FOLLOWED, ROLES, isQaAsk, modeOfWords, withProject, crossCheck, stepsDoneAfter, followedOf, launchOf, libraryOf, nextRelease, parseNorthStars, shareOf, stagesOf, systemOf } from '../hooks/desk'
+import { NO_FOLLOWED, ROLES, isQaAsk, isVideoAsk, modeOfWords, withProject, crossCheck, stepsDoneAfter, followedOf, launchOf, libraryOf, nextRelease, parseNorthStars, shareOf, stagesOf, systemOf } from '../hooks/desk'
 import { crabSvg } from '../hooks/crabs'
 
 const BAND = {
@@ -840,4 +840,17 @@ test('QA template: a QA or audit ask carries the blank template; other asks do n
   expect(sent[0]?.text).toBe('run the FE vs design QA for the agents page')
   await send($, 'build a new settings page')
   expect(contextOf(sent, 1)).not.toContain('qa-deliverable')
+})
+
+test('video cover: a video ask carries the thumbnail skill; other asks do not', async ($, on) => {
+  const { sent } = world(on, PROJECT)
+  await start($)
+  expect(isVideoAsk('re-record the demo video with item 23')).toBe(true)
+  expect(isVideoAsk('make a thumbnail for the release')).toBe(true)
+  expect(isVideoAsk('build a new settings page')).toBe(false)
+  await send($, 'record the walkthrough video for items 24 to 31')
+  expect(contextOf(sent, 0)).toContain('ss-design-video-thumbnail')
+  expect(sent[0]?.text).toBe('record the walkthrough video for items 24 to 31')
+  await send($, 'build a new settings page')
+  expect(contextOf(sent, 1)).not.toContain('ss-design-video-thumbnail')
 })
