@@ -1,4 +1,4 @@
-# Design desk 3.18
+# Design desk 3.19
 
 A quiet desk. It adds nothing to a prompt until you tap. What you add sits in your message box as one tag, such as `[Desk: Scope, Fix · This build]`: type your own words after it (a link, a question) and press Enter once. The agent gets your words, with the full checklist beside them. Each tap shows above the prompt box with a × to remove it, rides on your next prompt once, or goes alone with Send now. The Desk On button, top right, switches the whole desk off.
 
@@ -27,8 +27,8 @@ The last row, "Open with every new chat here", turns the desk on for this projec
 ## QA deliverable template
 `templates/qa-deliverable.html` is the blank FE versus design audit page: the title line, the four columns (#, Issue with FE marked in red, Design reference, Details), the Details fields (problem, Where, Commit, Fix), the "New design fix" tag and every style, with `{{...}}` placeholders. When the desk is on and a message asks for QA or an audit, the prompt carries a line telling the agent to copy this file, add one row per issue and keep the format exactly.
 
-## Video cover
-When the desk is on and a message records, publishes or shares a video (video, screen recording, re-record, thumbnail, poster, cover image), the prompt carries a line telling the agent to make the cover with the design brain's `ss-design-video-thumbnail` skill in the organisation's preset, set it as the poster and send it with the video.
+## Video opening and cover
+When the desk is on and a message records, publishes or shares a video (video, screen recording, re-record, thumbnail, poster, cover image), the prompt carries a line telling the agent to open the video, its script and its note with "Here are the design updates for <release>, we're taking a look at <N> items. Here's the first one: <feature>.", and to make the cover with the design brain's `ss-design-video-thumbnail` skill in the organisation's preset, set it as the poster and send it with the video.
 
 ## Ready for engineers
 

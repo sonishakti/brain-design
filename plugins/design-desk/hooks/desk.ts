@@ -628,5 +628,6 @@ export const qaTemplateLine = (plugin: string) =>
 /** Video asks: the cover comes from the one thumbnail template (design brain, rules/deliverables.md). */
 const VIDEO_WORDS = /\b(videos?|screen ?recordings?|re-?record(s|ed|ing)?|thumbnails?|posters?|video covers?|cover (image|art))\b/i
 export const isVideoAsk = (text: string) => VIDEO_WORDS.test(withoutMarker(text))
+export const VIDEO_OPENING = 'Here are the design updates for <release>, we\'re taking a look at <N> items. Here\'s the first one: <feature>.'
 export const videoCoverLine = () =>
-  'If this records, publishes or shares a video, make its cover with the ss-design-video-thumbnail skill: the release, the item range, up to three lines on what changed and two or three fresh product screenshots, in the colours of the organisation\'s preset from its brain. Set it as the poster and send it with the video.'
+  `If this records, publishes or shares a video, open it, its script and its note with "${VIDEO_OPENING}" (the teams watching have no context; never "Here's what changed"). Make its cover with the ss-design-video-thumbnail skill: the release, the item range, up to three lines on what changed and two or three fresh product screenshots, in the colours of the organisation's preset from its brain. Set it as the poster and send it with the video.`
