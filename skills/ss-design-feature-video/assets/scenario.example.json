@@ -2,20 +2,21 @@
   "$schema": "https://raw.githubusercontent.com/gmpetrov/agent-screenplay/main/schema/scenario.schema.json",
   "url": "agenda.html",
   "viewport": { "width": 1440, "height": 900 },
+  "typingSpeed": 3,
   "style": { "cards": true, "maxZoom": 1.25, "captions": true },
   "voice": { "enabled": true, "language": "en" },
   "steps": [
     { "title": "Q4 roadmap", "subtitle": "Six updates", "duration": 1.5 },
     { "hover": "css=h1", "zoom": false, "hold": 1, "say": "Here are the design updates for the Q4 roadmap, we're taking a look at six items." },
 
-    { "title": "1. Voice library", "duration": 1.5, "say": "Here is the first item. Voice library." },
-    { "goto": "https://preview.example.com/agents/demo?tab=voice", "zoom": false, "say": "To pick your agent's voice, open Change voice." },
+    { "title": "1. Voice library", "duration": 2.5, "say": "The first item is the voice library, fixing how you find and pick a voice." },
+    { "goto": "https://preview.example.com/agents/demo?tab=voice", "zoom": false, "say": "You can hear every voice before you choose one. To pick your agent's voice, press Change voice." },
     { "click": "role=button[name='Change voice']", "zoom": false },
     { "click": "role=combobox[name='Gender']", "zoom": false, "say": "If you want a male voice, filter by Gender." },
     { "click": "text=Male", "zoom": false },
     { "click": "role=button[name='Play Theo sample']", "zoom": false, "hold": 0.5, "say": "Play any sample before you choose." },
-    { "click": "role=button[name='Use voice']", "zoom": false, "hold": 1.5, "say": "Use voice sets it. Your agent now speaks as Theo." },
+    { "click": "role=button[name='Use voice']", "zoom": false, "hold": 1.5, "say": "Press Use voice to set it. Your agent now uses the Theo voice, and its own name stays as you wrote it." },
 
-    { "end": "Q4 roadmap: six updates", "subtitle": "preview.example.com", "duration": 2, "say": "That's six updates for the Q4 roadmap." }
+    { "end": "Q4 roadmap: six updates", "subtitle": "preview.example.com", "duration": 2, "say": "Here were the six items for the Q4 roadmap. Please let us know your thoughts and comments." }
   ]
 }

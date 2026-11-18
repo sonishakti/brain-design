@@ -16,7 +16,13 @@ One cover for every video, in every project. The reader sees the release and wha
    node <skill>/assets/render.mjs cover.jpg "release=v2&items=14–53&list=First change|Second change|Third change&date=12 Nov 2026&shots=shots/dialog.png,shots/menu.png,shots/overview.png" --preset brand.json
    ```
    `.jpg` for a video poster, `.png` for Slack or a deck. Output is 1920 by 1080.
-4. **Use it.** Set it as the video's `poster`, attach it where the video is shared, and send the image.
+4. **Use it.** Make it the video's first frame and its poster, attach it where the video is shared, and send the image. Slack, QuickTime and a browser with no `poster` show the first frame, not the embedded cover, so hold the cover silent for 1.5 s at the start:
+   ```bash
+   ffmpeg -loop 1 -t 1.5 -framerate 30 -i cover.jpg -f lavfi -t 1.5 -i anullsrc=r=48000:cl=stereo -i video.mp4 -i cover.jpg \
+     -filter_complex "[0:v]scale=1920:1080,format=yuv420p,setsar=1[c];[2:v:0]scale=1920:1080,format=yuv420p,setsar=1[v];[c][1:a][v][2:a:0]concat=n=2:v=1:a=1[outv][outa]" \
+     -map "[outv]" -map "[outa]" -map 3:v -c:v:0 libx264 -crf 18 -r 30 -c:a aac -c:v:1 mjpeg -disposition:v:1 attached_pic -movflags +faststart out.mp4
+   ```
+   (15 Nov 2026) Why: a shared video showed a blank first frame although the cover was embedded.
 
 ## The narration
 
@@ -28,7 +34,7 @@ The video itself, its opening line, item cards and narration, follows the `ss-de
 |---|---|---|
 | `release` | The release or version: `V3`, `v2.4`, `Q4` | Short. Longer names shrink to fit the column |
 | `items` | The item range: `14–53` becomes "Items 14–53" | En dash. Any text that starts with a letter is kept as written |
-| `list` | What changed, separated by `\|` | Three lines at most, each under 32 characters, named as the user's job or the feature, never a round number |
+| `list` | What changed, separated by `\|` | Three lines at most, each under 32 characters, named as the user's job or the feature, never a round number. When `items` is a run of item numbers (`1–4`), name every item, one line each, in the video's order: the lines are numbered to match (five at most), and each line is the tracker's name word for word: a long one slides the stack right, then the lines shrink together, so nothing runs under the stack |
 | `eyebrow` | The product name, small, above the release | Optional |
 | `date`, `where` | The foot: the date, and the branch or link it was recorded on | Optional |
 | `shots` | Screenshot paths, comma separated, front first | Two or three. The front one shows the release's main change |
