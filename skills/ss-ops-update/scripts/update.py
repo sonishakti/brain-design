@@ -4,12 +4,15 @@
 The same command on the laptop, over Remote Control and in a cloud session. Standard library only.
 
   update.py status                 what this project is and what "update" would do
-  update.py run [--dry-run] [--title T] [--body-file F] [--no-deploy] [--no-pr]
+  update.py run [--dry-run] [--branch] [--pr] [--title T] [--body-file F] [--no-deploy] [--no-pr]
   update.py doctor <folder> ...    one line per project under the folders: ready for the cloud or not
 
 A project needs no setup when its host builds every push and the repo is your own.
 Anything else is one row: `.ship.json` at the root of a repo you own, or the repo's entry in a
 registry file `<rules repo>/ops/projects.json` for a repo someone else owns.
+A row with `"push": {"mode": "on_ask"}` keeps branches and pull requests for the owner's word:
+plain `run` only refreshes the row's `playground` link; `--branch` pushes the branch, `--pr` also
+readies the pull request. Pass those two flags only when the owner asked for them.
 Exit codes: 0 done, 2 refused, 3 done in part (the output says what is owed).
 """
 import argparse
@@ -106,7 +109,7 @@ def config(p):
         if os.path.isfile(guard):
             protected += yaml_protected(guard, p["slug"])
         if row:
-            cfg = dict(row, _from=reg)
+            cfg = dict(row, _from=reg, _registry=reg)
             break
     local = os.path.join(p["root"], ".ship.json")
     if os.path.isfile(local):
@@ -146,10 +149,10 @@ def wait_for_build(slug, sha, patient, limit=900):
         time.sleep(20)
 
 
-def deploy(p, cfg, dry):
-    d = cfg.get("deploy", {})
+def deploy(p, cfg, dry, d=None):
+    d = cfg.get("deploy", {}) if d is None else d
     mode = d.get("mode", "auto")
-    link = (d.get("links") or {}).get(p["branch"], "")
+    link = d.get("link") or (d.get("links") or {}).get(p["branch"], "")
     if mode == "none":
         return "none", "this project has no preview link", True
     if mode == "command":
@@ -159,11 +162,14 @@ def deploy(p, cfg, dry):
             return "owed", "the link was not refreshed: this machine lacks %s. Run update on the laptop, or add them to the cloud environment." % ", ".join(missing), False
         if dry:
             return "dry", "would run: %s" % d["command"], True
+        rules = os.path.dirname(os.path.dirname(cfg.get("_registry", ""))) if cfg.get("_registry") else ""
+        os.environ.update({"SHIP_RULES": rules, "SHIP_BRANCH": p["branch"]})
         code, out = sh(d["command"], cwd=p["root"], shell=True)
         tail = "\n".join(out.splitlines()[-15:])
         if code:
             return "failed", "deploy command failed:\n" + tail, False
-        return "ready", link or tail, True
+        last = out.splitlines()[-1] if out else ""
+        return "ready", last if "http" in last else (link or tail), True
     if dry:
         return "dry", "would wait for the host to build the push", True
     state, url = wait_for_build(p["slug"], p["sha"], patient=(mode == "git"))
@@ -233,6 +239,23 @@ def cmd_run(args, dry=False):
     if not p["local"]:
         print("refused    detached HEAD: check out a design branch first")
         return 2
+    on_ask = cfg.get("push", {}).get("mode") == "on_ask"
+    if on_ask and not (args.branch or args.pr):
+        _, dirty = git(p["root"], "status", "--porcelain", "--untracked-files=no")
+        if dirty:
+            print("left out   %d changed files are not committed, so they are not in this update" % len(dirty.splitlines()))
+        print("push       not asked: %s" % cfg["push"].get("why", "branches move only on the owner's word (--branch)"))
+        play = cfg.get("playground")
+        if args.no_deploy or not play:
+            print("link       %s" % ("skipped" if play else "none: this project has no playground link"))
+            fine = True
+        else:
+            state, text, fine = deploy(p, cfg, dry, dict(play, mode="command"))
+            print("link       %s: %s" % (state, text))
+        print("pr         not asked (--pr when the owner asks to ready the pull request)")
+        if cfg.get("note"):
+            print("note       %s" % cfg["note"])
+        return 0 if fine else 3
     if is_protected(p["branch"], cfg):
         print("refused    %s is protected in this repo. Move the work to a design branch." % p["branch"])
         return 2
@@ -269,6 +292,8 @@ def cmd_run(args, dry=False):
         print("link       %s: %s" % (state, text))
     if args.no_pr:
         print("pr         skipped")
+    elif on_ask and not args.pr:
+        print("pr         not asked (--pr when the owner asks to ready the pull request)")
     else:
         state, text, fine = pull_request(p, cfg, args, dry)
         owed = owed or not fine
@@ -299,6 +324,11 @@ def cmd_doctor(args):
             mode = d.get("mode", "auto")
             if "*" in cfg["protected"]:
                 verdict = "locked: nobody but the owner pushes it"
+            elif cfg.get("push", {}).get("mode") == "on_ask":
+                play = cfg.get("playground", {})
+                mode = "playground"
+                verdict = "playground link by default%s; branch and pull request only when asked" % (
+                    " (needs %s in the cloud environment)" % ", ".join(play["cloud_env"]) if play.get("cloud_env") else "")
             elif mode == "command":
                 verdict = "push yes; link needs %s in the cloud environment" % ", ".join(d.get("cloud_env", ["the deploy tool"]))
             elif mode == "git":
@@ -322,6 +352,8 @@ def main():
         s.add_argument("--dry-run", action="store_true")
         s.add_argument("--title")
         s.add_argument("--body-file")
+        s.add_argument("--branch", action="store_true", help="the owner asked to push this branch")
+        s.add_argument("--pr", action="store_true", help="the owner asked to ready the pull request")
         s.add_argument("--no-deploy", action="store_true")
         s.add_argument("--no-pr", action="store_true")
     d = sub.add_parser("doctor")

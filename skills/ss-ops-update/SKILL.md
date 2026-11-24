@@ -12,6 +12,7 @@ description: Runs "update" the same way in every project and on every machine (l
 1. Finish and commit by the project's own rules (its message format, its checks, its phase). The project's rules win over this skill.
 2. Run `python3 <this skill>/scripts/update.py status`. It names the project, the branch, the rules file it read and what would happen. Fix what it refuses.
 3. Run `python3 <this skill>/scripts/update.py run`. It pushes the branch (never a protected one, never by force), waits for the preview build or runs the project's deploy command, and finds or opens the pull request. Pass `--title` and `--body-file` when you open a new pull request.
+   In a project whose row says `"push": {"mode": "on_ask"}`, plain `run` only refreshes the playground link: no branch is pushed and no pull request is touched. Add `--branch` only when the owner asked to push a branch, and `--pr` only when the owner asked to ready the pull request or the hand-off. Never add either on your own judgement.
 4. Open the link it prints and check the change yourself (ship-and-verify-preview, steps 5 to 7).
 5. End with the project's delivery format. Say plainly anything the output marks as owed.
 
@@ -25,11 +26,13 @@ Exit code 3 means part of the update is owed, usually the link in a cloud sessio
 | Your own repo, anything different | `.ship.json` at the repo root |
 | A repo someone else owns | Its row in `<rules repo>/ops/projects.json`, never a file in their repo |
 
-A row has three optional parts:
+A row has five optional parts:
 
 - `deploy`: `{"mode": "git"}` (the host builds each push), `{"mode": "command", "command": "...", "needs": ["tool"], "cloud_env": ["NAME"]}` or `{"mode": "none"}`; `links` maps a branch to its standing link.
 - `pr`: `{"mode": "auto", "base": "branch"}`, `{"mode": "standing", "head": "branch"}` (report the team's own pull request, never open one) or `{"mode": "never", "why": "..."}`.
 - `author_emails`: the commit authors the host builds for.
+- `push`: `{"mode": "on_ask", "why": "..."}` keeps branch pushes and pull requests for the owner's word.
+- `playground`: `{"command": "...", "link": "...", "needs": ["tool"], "cloud_env": ["NAME"]}`, the link plain `run` refreshes in an `on_ask` project. The command runs in the repo with `SHIP_RULES` set to the rules repo's folder, so the script can live there.
 
 Protected branches come from the rules repo's `hooks/protected-branches.yaml`, plus main, master, staging, preprod, production and release branches everywhere. In a repo you do not own and that has no row, update pushes and reports, and opens no pull request.
 
@@ -60,7 +63,7 @@ A cloud session cannot see it. Ask the owner once whether to create a private re
 
 ## Done when
 
-- [ ] The commit is on GitHub on a design branch, and no protected branch changed.
+- [ ] The commit is on GitHub on a design branch, and no protected branch changed. In an `on_ask` project: nothing was pushed unless the owner asked.
 - [ ] The preview link shows the change, or the reply says the link is owed and why.
 - [ ] The pull request is open where the project takes one, and no pull request was opened where it does not.
 - [ ] The reply ends with the project's delivery format.
