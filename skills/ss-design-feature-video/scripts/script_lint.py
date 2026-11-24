@@ -30,6 +30,8 @@ BANNED = [
     (r"\b(mock|ticket|branch|request \d+)\b", "internal word in the voice"),
     (r"\bspeaks as\b", "an agent uses a voice; it never speaks as the voice's name"),
     (r"\bthe spot\b|\bshows the spot\b", "pointing word without its noun"),
+    (r"\b(green|red|yellow|amber|orange|blue|purple|grey|gray)\b", "a colour in the voice; say the state as it reads on screen (\"Live\")"),
+    (r"\b(lights?|dots?|glows?|badges?|chips?|pills?)\b", "describes how the screen looks; say the state or control as it reads on screen"),
 ]
 # The UI as the subject of the sentence, where "you" could be.
 UI_SUBJECT = re.compile(
