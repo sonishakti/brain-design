@@ -26,9 +26,18 @@ import subprocess
 import sys
 import time
 
-CLOUD = os.environ.get("CLAUDE_CODE_REMOTE") == "true"
+# A cloud machine has none of the laptop's sign-ins. SHIP_CLOUD=1 says so on any platform; the rest are
+# markers some platforms set by themselves.
+CLOUD = any(os.environ.get(k, "").lower() in ("1", "true") for k in ("SHIP_CLOUD", "CLAUDE_CODE_REMOTE", "CODESPACES"))
 ALWAYS_PROTECTED = ["main", "master", "staging", "preprod", "production", "release/*"]
-FOOTER = "\n\n\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)"
+# The line a pull request ends with. SHIP_PR_FOOTER sets it for any agent; empty means none.
+if "SHIP_PR_FOOTER" in os.environ:
+    FOOTER = os.environ["SHIP_PR_FOOTER"]
+elif os.environ.get("CLAUDECODE") or os.environ.get("CLAUDE_CODE_REMOTE"):
+    FOOTER = "\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)"
+else:
+    FOOTER = ""
+FOOTER = ("\n\n" + FOOTER) if FOOTER else ""
 
 
 def sh(cmd, cwd=None, shell=False):
@@ -41,17 +50,33 @@ def git(root, *args):
 
 
 def api(path, method="GET", fields=None):
-    """GitHub REST through gh. REST only: a cloud session's proxy refuses gh's GraphQL commands (gh pr, gh issue)."""
-    if not shutil.which("gh"):
-        return False, "gh is not installed"
-    cmd = ["gh", "api", path, "-X", method]
-    for k, v in (fields or {}).items():
-        cmd += ["-f", "%s=%s" % (k, v)]
-    code, out = sh(cmd)
+    """GitHub REST. Through gh when it is installed (REST only: a cloud session's proxy refuses gh's GraphQL
+    commands, gh pr and gh issue); otherwise straight to the API with GH_TOKEN or GITHUB_TOKEN."""
+    if shutil.which("gh"):
+        cmd = ["gh", "api", path, "-X", method]
+        for k, v in (fields or {}).items():
+            cmd += ["-f", "%s=%s" % (k, v)]
+        code, out = sh(cmd)
+        try:
+            return code == 0, json.loads(out)
+        except ValueError:
+            return False, out
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if not token:
+        return False, "no GitHub sign-in here: install gh and sign in, or set GH_TOKEN"
+    import urllib.error
+    import urllib.request
+    req = urllib.request.Request(
+        "https://api.github.com/" + path, method=method,
+        data=json.dumps(fields).encode() if fields else None,
+        headers={"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json", "User-Agent": "update"})
     try:
-        return code == 0, json.loads(out)
-    except ValueError:
-        return False, out
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return True, json.loads(r.read().decode() or "null")
+    except urllib.error.HTTPError as e:
+        return False, "GitHub answered %s" % e.code
+    except (urllib.error.URLError, ValueError) as e:
+        return False, str(e)
 
 
 def project(cwd):
@@ -63,7 +88,8 @@ def project(cwd):
     _, url = git(root, "remote", "get-url", "origin")
     m = re.search(r"github\.com[:/](.+?)(?:\.git)?/?$", url)
     if not m:
-        sys.exit("update: no GitHub remote named origin in %s. Put it on GitHub first." % root)
+        sys.exit("update: origin in %s is not on GitHub (%s). This tool speaks GitHub only: push the design branch with git, "
+                 "open the merge request with that host's own tool, and follow the skill's 'Outside the home setup'." % (root, url or "no origin"))
     _, local = git(root, "branch", "--show-current")
     code, up = git(root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
     target = up.split("/", 1)[1] if code == 0 and up.startswith("origin/") else local

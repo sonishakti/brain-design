@@ -44,7 +44,7 @@ Protected branches come from the rules repo's `hooks/protected-branches.yaml`, p
 | Remote Control (phone or web steering the laptop) | The laptop's tools and sign-ins, while it is awake | Everything |
 | Cloud session (laptop off) | The repo, GitHub, the account's connectors, and what the cloud environment's setup script installed | Push and pull request always. The link when the host builds pushes, or when the environment holds the project's deploy token. |
 
-Nothing from the laptop's home folder reaches a cloud session. `cloud/setup.sh` is the environment's setup script: it installs the deploy tool, sets the commit author and runs the rules repo's installer, so the session gets the same rules, hooks and skills.
+Nothing from the laptop's home folder reaches a cloud session. `cloud/setup.sh` is the environment's setup script: it installs the deploy tools (`DEPLOY_TOOLS`), sets the commit author and runs the rules repo's installer, so the session gets the same rules, hooks and skills.
 
 In a cloud session:
 
@@ -52,6 +52,31 @@ In a cloud session:
 - GitHub's pull request and issue commands are refused there; `update.py` uses the REST API, which works.
 - If the rules are missing (no skills, no project rules), attach the rules repo to the session as a second repo and run its `install.sh --no-third-party`.
 - If update refuses the commit author, set `git config user.email` in the repo to the project's author and redo the commit.
+
+## Outside the home setup
+
+The skill assumes little: git, Python 3 and a GitHub sign-in. When the place you are working in differs from the home setup (another organisation, another agent, another cloud, another host), keep the same trip and swap only the part that differs.
+
+| What differs | What to do |
+|---|---|
+| Another organisation, client or personal project | Its rules live in its own rules repo: `ops/projects.json` for the rows and `hooks/protected-branches.yaml` for the branches. With no rules repo, use `.ship.json` in a repo you own. `SHIP_REGISTRY=<path>` points update at a registry kept anywhere else. Never reuse one organisation's row, links or author for another. |
+| Another agent (Cursor, Codex or any other) | The same script and the same steps. The rules repo's installer links this skill where those agents read skills. Set `SHIP_PR_FOOTER` to that agent's own pull request line, or to nothing. Nothing here needs one vendor's agent. |
+| Another cloud machine (a codespace, another agent's cloud runner, CI) | Run `cloud/setup.sh` as its start-up step and set `SHIP_CLOUD=1`. Put the deploy token and `GH_TOKEN` in that platform's secret store, never in a file or the chat. Where GitHub's own tool is missing, update uses `GH_TOKEN`. |
+| Another preview host | A host that builds every push and reports on the commit needs nothing: `{"mode": "git"}`. A host deployed by its own tool gets `{"mode": "command"}` with that tool under `needs` and in `DEPLOY_TOOLS`. |
+| The repo is not on GitHub | Update stops and says so. Push the design branch with git, open the merge request with that host's own tool, check the link by hand, and report the same three facts: commit, link, request. |
+| No rules at all: a new machine, a repo with no row, no brain installed | Use the safe defaults below, ask the owner once what "update" means in this project, and write the answer as a row or `.ship.json` so nobody asks again. |
+| A sign-in or token is missing | Do what can be done, mark the rest as owed in the reply, and say which sign-in is missing. Never ask for a token in chat and never create one yourself. |
+
+### Safe defaults, anywhere
+
+These hold with no rules file and with any agent:
+
+- Push only a design or feature branch. Never push main, master, staging, preprod, production or a release branch, and never by force.
+- Open a pull request only in a repo you own. In anyone else's repo, push and report; the pull request waits for a rule or the owner's word.
+- Deploy only to a preview or playground link. Production is always the owner's own step.
+- Before the first update in an unknown project, run `update.py status`. It changes nothing and says what would happen.
+- When the owner's words and a rules file differ, the owner's words win. Then write the new rule down where the project keeps its rules.
+- The reply always states the commit, the link and the pull request, and names anything that could not be done.
 
 ## Start a cloud session for a project
 

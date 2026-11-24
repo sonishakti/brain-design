@@ -230,6 +230,7 @@ Each folder in `skills/` holds one procedure with a trigger, steps and a "done w
 - `skills/ux-copy-rules`: write or audit every string against the copy rules (R55 to R69).
 - `skills/ui-anatomy-review`: audit a screen against the layout, component and interaction rules before shooting it (R21 to R54, R70 to R84).
 - `skills/ship-and-verify-preview`: ship a snapshot, verify the deployed link in both themes, notify the owner (R85 to R88, R111).
+- `skills/ss-ops-update`: "update" the same way in every project, on any machine and with any agent: playground or preview link by default, branch and pull request by the project's row; holds the guidelines for working outside the home setup.
 - `skills/figma-story-frames`: lay out jobs, research and flows as dark story frames in the design file (R90, R91).
 - `skills/competitor-research`: gather marked, sourced competitor screenshots in the right order (R9, R10).
 - `skills/owner-feedback-intake`: turn an owner correction into a rule, a decision file and an eval case (R105, R112).
